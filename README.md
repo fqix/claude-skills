@@ -6,14 +6,20 @@
 |---|---|
 | [mfa-login](mfa-login/) | 用 [cotp](https://github.com/replydev/cotp) 里的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录（macOS） |
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
+| [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
+| [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
 
 ## 安装
 
 ```bash
 git clone https://github.com/fqix/claude-skills.git ~/github/claude-skills
-ln -s ~/github/claude-skills/mfa-login ~/.claude/skills/mfa-login
-ln -s ~/github/claude-skills/dbhub ~/.claude/skills/dbhub
+mkdir -p ~/.claude/skills
+for s in mfa-login dbhub ai-infra infra-troubleshoot; do
+  ln -sfn ~/github/claude-skills/$s ~/.claude/skills/$s
+done
 ```
+
+`ai-infra` 和 `infra-troubleshoot` 中「先问我」「遵循全局 CLAUDE.md 的批准规则」等措辞，默认你在 `~/.claude/CLAUDE.md` 里有自己的审批约定。
 
 ## dbhub
 

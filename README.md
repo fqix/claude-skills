@@ -5,13 +5,29 @@
 | Skill | 说明 |
 |---|---|
 | [mfa-login](mfa-login/) | 用 [cotp](https://github.com/replydev/cotp) 里的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录（macOS） |
+| [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
 
 ## 安装
 
 ```bash
 git clone https://github.com/fqix/claude-skills.git ~/github/claude-skills
 ln -s ~/github/claude-skills/mfa-login ~/.claude/skills/mfa-login
+ln -s ~/github/claude-skills/dbhub ~/.claude/skills/dbhub
 ```
+
+## dbhub
+
+### 依赖
+
+- 已注册为 Claude Code MCP server 的 [DBHub](https://github.com/bytebase/dbhub)，使用 TOML 配置（`--config=...`）；skill 中的行为说明按 v2.1.0 源码核实
+- Python ≥ 3.11（`dbhub-info.py` 用标准库 `tomllib`）
+- 可选：macOS 钥匙串（`dbhub-launch.sh` 从中读取密码）
+
+### 要点
+
+- `dbhub-info.py`：只读概览数据源、工具名（`execute_sql_<id>` 等）、只读 / `max_rows`，并提示风险。不输出密码。
+- DBHub v2.1.0 中，`execute_sql` 不写 `readonly = true` 时**默认可写**；没有声明任何 `[[tools]]` 的数据源也会得到可写的 `execute_sql`。建议为每个源显式声明只读工具。
+- 配置支持 `${VAR}` 引用环境变量。`dbhub-launch.sh` 作为 MCP 的启动命令，会从钥匙串（service=`dbhub`，account=变量名）取值注入，这样配置文件里不用再写明文密码。
 
 ## mfa-login
 

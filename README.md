@@ -8,18 +8,32 @@
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
+| [cloud-shell](cloud-shell/) | 把 Docker 构建 / 运行、装包试验等测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
 
 ## 安装
 
 ```bash
 git clone https://github.com/fqix/claude-skills.git ~/github/claude-skills
 mkdir -p ~/.claude/skills
-for s in mfa-login dbhub ai-infra infra-troubleshoot; do
+for s in mfa-login dbhub ai-infra infra-troubleshoot cloud-shell; do
   ln -sfn ~/github/claude-skills/$s ~/.claude/skills/$s
 done
 ```
 
 `ai-infra` 和 `infra-troubleshoot` 中「先问我」「遵循全局 CLAUDE.md 的批准规则」等措辞，默认你在 `~/.claude/CLAUDE.md` 里有自己的审批约定。
+
+## cloud-shell
+
+### 依赖
+
+- 本机安装并登录 [gcloud CLI](https://cloud.google.com/sdk/docs/install)（`gcloud auth login`），首次 `gcloud cloud-shell ssh` 会生成 `~/.ssh/google_compute_engine`
+- Cloud Shell 本身免费，默认每周 50 小时配额
+
+### 要点
+
+- `gcloud cloud-shell ssh --command` 不传递远端退出码（总是 0），非交互执行也不加载 login profile（`go` 不在 PATH）；`cs.sh run` 用标记行回传退出码，并从 login shell 取 PATH
+- 从不传 `--authorize-session`，Cloud Shell 里拿不到本机 gcloud 凭据，也就无法在里面创建 GCP 资源
+- 非交互会话 40 分钟后结束，只有 `$HOME`（5 GB）持久；长任务用 `cs.sh bg` 放进 tmux，并用 `status` / `logs` 跟进
 
 ## dbhub
 

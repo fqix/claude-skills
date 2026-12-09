@@ -1,6 +1,6 @@
 # claude-skills
 
-个人使用的 [Claude Code](https://docs.claude.com/en/docs/claude-code) skills。每个子目录是一个独立 skill，软链接到 `~/.claude/skills/` 即可生效。
+个人使用的 [Claude Code](https://docs.claude.com/en/docs/claude-code) skills 和全局配置。除 `global/` 外，每个子目录是一个独立 skill，软链接到 `~/.claude/skills/` 即可生效。
 
 | Skill | 说明 |
 |---|---|
@@ -19,6 +19,29 @@ for s in mfa-login dbhub ai-infra infra-troubleshoot cloud-shell; do
   ln -sfn ~/github/claude-skills/$s ~/.claude/skills/$s
 done
 ```
+
+### 全局配置（可选）
+
+`global/` 是我自己的全局指令和按路径加载的规则，内容是个人习惯（中文回复、审批约定、进度输出格式等），按需参考或替换成你自己的：
+
+| 文件 | 软链到 | 说明 |
+|---|---|---|
+| [global/CLAUDE.user.md](global/CLAUDE.user.md) | `~/.claude/CLAUDE.md` | 用户级指令：工作方式、进度输出与 Emoji 约定、需要批准的操作、提交规范，并指向上面的 skills |
+| [global/rules/](global/rules/) | `~/.claude/rules` | 按 `paths` 匹配文件后才加载的规则：Operator / Controller、VS Code 插件 |
+
+```bash
+mkdir -p ~/.claude
+# 已有的真实文件 / 目录先改名备份；ln -sfn 遇到真实目录会把链接建到目录里面，而不是替换它
+for f in CLAUDE.md rules; do
+  [ -e ~/.claude/$f ] && [ ! -L ~/.claude/$f ] && mv ~/.claude/$f ~/.claude/$f.bak-$(date +%Y%m%d%H%M%S)
+done
+ln -sfn ~/github/claude-skills/global/CLAUDE.user.md ~/.claude/CLAUDE.md
+ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
+```
+
+- 软链后两者都能正常加载：rules 只在读到匹配 `paths` 的文件后才进入上下文。
+- 仓库里的文件名用 `CLAUDE.user.md` 而不是 `CLAUDE.md`，避免在本仓库里工作时又被当作目录级 CLAUDE.md 重复加载。
+- 改全局指令时直接改仓库里的文件；如果某个编辑器用「写临时文件再改名」的方式保存 `~/.claude/CLAUDE.md`，软链会被换成普通文件，可以用 `[ -L ~/.claude/CLAUDE.md ] || echo "已不是软链"` 检查。
 
 `ai-infra` 和 `infra-troubleshoot` 中「先问我」「遵循全局 CLAUDE.md 的批准规则」等措辞，默认你在 `~/.claude/CLAUDE.md` 里有自己的审批约定。
 

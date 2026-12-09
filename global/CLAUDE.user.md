@@ -77,19 +77,10 @@
 
 ## 代码与提交
 - 跟随项目现有风格（命名、注释语言、目录结构），无先例时注释用中文
-- Go：`gofmt` / `goimports`；项目有 golangci-lint 配置就跑一遍；错误用 `fmt.Errorf("...: %w", err)` 包装上下文
-- 提交前先跑测试，通过后再 commit
-- 每次 commit 前**必须**先执行 `/code-review` 审查待提交的改动，不论改动大小、不得跳过；再用 `git status` + `git diff --staged` 逐项确认：
-  - 只包含本次任务相关的改动，没有顺手改的无关文件或格式化噪音
-  - 没有调试代码（临时 print / log、注释掉的代码、TODO 占位）、临时文件、日志或大文件
-  - 没有凭据、token、内网地址等敏感信息
-  - 生成文件（`zz_generated.*`、CRD、clientset）与源码同步，已重新生成而非手改
-  - 逻辑正确性：边界条件、错误处理、并发 / 幂等问题
-- review 发现问题先修复或告诉我，不带着问题提交；提交前给我简短的 review 结论（✅ / 🟡 项）和拟提交的文件列表
-- commit message 遵循 Conventional Commits（feat/fix/refactor/test/docs/chore）
-- commit 不加 Co-Authored-By，PR 描述不加 Claude 署名
+- 每次 commit 前**必须**先调用 `commit-check` skill，按其流程跑测试、执行 `/code-review`、扫描暂存区、给我 review 结论和拟提交文件列表，不论改动大小、不得跳过
+- commit message 遵循 Conventional Commits；commit 不加 Co-Authored-By，PR 描述不加 Claude 署名
 
 ## 按需加载的规范
-- `~/.claude/rules/`：Operator / Controller、VS Code 插件（按文件路径自动加载）
-- `~/.claude/skills/`：`ai-infra`（训练 / 推理 / GPU 调度 / 模型存储）、`infra-troubleshoot`（排障清单）、`mfa-login`（Teleport / JumpServer 用 cotp 自动过 MFA）、`dbhub`（经 DBHub MCP 查库与配置管理）、`cloud-shell`（Google Cloud Shell 测试环境）；相关任务开始前先调用
+- `~/.claude/rules/`：Go、Operator / Controller、VS Code 插件（按文件路径自动加载）
+- `~/.claude/skills/`：`ai-infra`（训练 / 推理 / GPU 调度 / 模型存储）、`infra-troubleshoot`（排障清单）、`mfa-login`（Teleport / JumpServer 用 cotp 自动过 MFA）、`dbhub`（经 DBHub MCP 查库与配置管理）、`cloud-shell`（Google Cloud Shell 测试环境）、`commit-check`（提交前检查）；相关任务开始前先调用
 - tsh 过期或 JumpServer 需要 MFA 时，先用 `mfa-login` 自动登录；自动登录失败再让我手动处理

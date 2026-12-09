@@ -3,3 +3,5 @@
 .DS_Store
 __pycache__/
 *.pyc
+# commit-check 的本地敏感词规则（公司域名等）
+*/patterns.local

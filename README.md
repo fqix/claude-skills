@@ -9,13 +9,14 @@
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
 | [cloud-shell](cloud-shell/) | 把 Docker 构建 / 运行、装包试验等测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
+| [commit-check](commit-check/) | git commit 前的检查流程：测试、`/code-review`、暂存区扫描（凭据、内网地址、调试代码、大文件、生成文件同步）、review 结论、Conventional Commits 且不加署名 |
 
 ## 安装
 
 ```bash
 git clone https://github.com/fqix/claude-skills.git ~/github/claude-skills
 mkdir -p ~/.claude/skills
-for s in mfa-login dbhub ai-infra infra-troubleshoot cloud-shell; do
+for s in mfa-login dbhub ai-infra infra-troubleshoot cloud-shell commit-check; do
   ln -sfn ~/github/claude-skills/$s ~/.claude/skills/$s
 done
 ```
@@ -27,7 +28,7 @@ done
 | 文件 | 软链到 | 说明 |
 |---|---|---|
 | [global/CLAUDE.user.md](global/CLAUDE.user.md) | `~/.claude/CLAUDE.md` | 用户级指令：工作方式、进度输出与 Emoji 约定、需要批准的操作、提交规范，并指向上面的 skills |
-| [global/rules/](global/rules/) | `~/.claude/rules` | 按 `paths` 匹配文件后才加载的规则：Operator / Controller、VS Code 插件 |
+| [global/rules/](global/rules/) | `~/.claude/rules` | 按 `paths` 匹配文件后才加载的规则：Go、Operator / Controller、VS Code 插件 |
 
 ```bash
 mkdir -p ~/.claude
@@ -44,6 +45,18 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 - 改全局指令时直接改仓库里的文件；如果某个编辑器用「写临时文件再改名」的方式保存 `~/.claude/CLAUDE.md`，软链会被换成普通文件，可以用 `[ -L ~/.claude/CLAUDE.md ] || echo "已不是软链"` 检查。
 
 `ai-infra` 和 `infra-troubleshoot` 中「先问我」「遵循全局 CLAUDE.md 的批准规则」等措辞，默认你在 `~/.claude/CLAUDE.md` 里有自己的审批约定。
+
+## commit-check
+
+### 依赖
+
+- Python ≥ 3.8（`staged-scan.py` 只用标准库）、git
+
+### 要点
+
+- `staged-scan.py [--msg "<message>"]`：只读扫描暂存区新增的行和文件，匹配到凭据时只报位置和规则名，不打印内容；有 ❌ 项时退出码为 1
+- 不想进公开仓库的敏感词（公司域名、内部主机名等）写在 `commit-check/patterns.local`，每行一个 Python 正则，该文件已被 `.gitignore` 忽略
+- 「必须调用」和「不加 Co-Authored-By」这两条硬规则仍写在全局 CLAUDE.md 里：skill 按需加载，没触发时规则不能跟着失效
 
 ## cloud-shell
 

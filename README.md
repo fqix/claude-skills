@@ -27,7 +27,7 @@ done
 
 | 文件 | 软链到 | 说明 |
 |---|---|---|
-| [global/CLAUDE.user.md](global/CLAUDE.user.md) | `~/.claude/CLAUDE.md` | 用户级指令：工作方式、进度输出与 Emoji 约定、需要批准的操作、提交规范，并指向上面的 skills |
+| [global/CLAUDE.user.md](global/CLAUDE.user.md) | `~/.claude/CLAUDE.md` | 用户级指令：工作方式、进度输出与 Emoji 约定、需要批准的操作（K8s、SSH、Cloud Shell、Git / GitHub、AI 任务、依赖）、提交规范；skill 由 Claude Code 按描述触发，这里不重复列出 |
 | [global/rules/](global/rules/) | `~/.claude/rules` | 按 `paths` 匹配文件后才加载的规则：Go、Operator / Controller、VS Code 插件 |
 
 ```bash

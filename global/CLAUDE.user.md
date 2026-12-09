@@ -33,7 +33,7 @@
 
 ## Emoji 约定
 进度行、任务状态汇报、检查清单、review 结论统一使用，含义固定；按需使用，每行或每个列表项最多一个，放在行首
-- 只在聊天回复和进度输出里用；commit message、PR 标题、代码和注释里不用 emoji
+- 只在聊天回复和进度输出里用；脚本打印给人看的进度 / 检查结果可以用；代码注释、标识符、commit message、PR 标题里不用
 - 只用下表里的单字符 emoji，不用带变体选择符（U+FE0F）的组合字符（如 ⚠️ ⏭️ ⏸️ ℹ️），避免终端宽度计算错误导致错位
 
 | 类别 | Emoji |
@@ -45,11 +45,6 @@
 | 主题标记 | 🐛 Bug / 🔥 热修复 / 📦 依赖或镜像 / 🐳 容器 / 🔀 分支合并 / 🌍 生产或非 kind 集群 / 📊 指标或统计 / 📈 性能提升 / 📉 性能下降或资源降低 / 🔗 链接 |
 
 主题标记同样遵守每行最多一个；与状态标记同时适用时，优先用状态标记
-
-## 测试环境：Google Cloud Shell
-- Docker 构建 / 运行、拉镜像、装包试验、验证安装脚本等需要干净隔离环境的测试，优先在 Google Cloud Shell 里执行，不污染本机；用法见 `cloud-shell` skill
-- Cloud Shell 内的测试操作可直接执行，不受下方「SSH 与远程主机」批准条款限制；但不在里面存放凭据、token 或公司内网信息
-- ❗ **不创建任何付费资源**：不执行 `gcloud compute / container / run / functions / sql / ...` 的 create / deploy，不 `gcloud services enable`，不建 GCS bucket / Artifact Registry 仓库，不往 GCR / AR 推镜像，不创建项目、不动 billing；需要时先说明可能的费用并问我
 
 ## 需要我批准的操作
 - 通用要求：执行前列出完整命令和作用对象（主机 / context / namespace / 路径），等我明确批准；每次批准只对当次操作有效，不能延用到后续操作
@@ -67,6 +62,16 @@
 - 通过 ssh / scp / rsync 对远程主机做任何修改或删除需要批准：写文件、rm、mv、改配置、重启服务、安装包等
 - 修改本地 SSH 配置需要批准：`~/.ssh/config`、`known_hosts`、`authorized_keys`、密钥文件
 
+### Google Cloud Shell（测试环境）
+- Docker 构建 / 运行、拉镜像、装包试验、验证安装脚本等需要干净隔离环境的测试，优先在 Google Cloud Shell 里执行，不污染本机；用法见 `cloud-shell` skill
+- Cloud Shell 内的测试操作可直接执行，不受上面「SSH 与远程主机」的批准限制；但不在里面存放凭据、token 或公司内网信息
+- ❗ **不创建任何付费资源**：不执行 `gcloud compute / container / run / functions / sql / ...` 的 create / deploy，不 `gcloud services enable`，不建 GCS bucket / Artifact Registry 仓库，不往 GCR / AR 推镜像，不创建项目、不动 billing；需要时先说明可能的费用并问我
+
+### Git 与 GitHub
+- 我明确要求提交 / 推送 / 开 PR 时，普通 `git push` 和开 PR 可直接做（提交前仍走 `commit-check`）；没要求时只在本地改，不主动推送
+- 需要批准：force push、改写已推送的历史（rebase / amend 后推送）、删除远程分支 / tag、删除或修改 Release、删除 Package / 镜像版本、合并 PR、改仓库设置或可见性
+- 往别人的仓库提 issue / PR / 评论前先给我看内容
+
 ### AI 任务与数据
 - 删除或覆盖模型文件、checkpoint、数据集目录需要批准
 - kill、重启或缩容正在运行的训练 / 推理任务（TrainJob、PyTorchJob、推理 Deployment 等）需要批准
@@ -81,6 +86,6 @@
 - commit message 遵循 Conventional Commits；commit 不加 Co-Authored-By，PR 描述不加 Claude 署名
 
 ## 按需加载的规范
-- `~/.claude/rules/`：Go、Operator / Controller、VS Code 插件（按文件路径自动加载）
-- `~/.claude/skills/`：`ai-infra`（训练 / 推理 / GPU 调度 / 模型存储）、`infra-troubleshoot`（排障清单）、`mfa-login`（Teleport / JumpServer 用 cotp 自动过 MFA）、`dbhub`（经 DBHub MCP 查库与配置管理）、`cloud-shell`（Google Cloud Shell 测试环境）、`commit-check`（提交前检查）；相关任务开始前先调用
+- `~/.claude/rules/`：按文件路径自动加载（Go、Operator / Controller、VS Code 插件）
+- `~/.claude/skills/`：任务和某个 skill 的描述相符时，开始前先调用；skill 列表和用途以 Claude Code 加载的描述为准，这里不再重复
 - tsh 过期或 JumpServer 需要 MFA 时，先用 `mfa-login` 自动登录；自动登录失败再让我手动处理

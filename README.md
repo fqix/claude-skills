@@ -90,7 +90,7 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 
 ### 依赖
 
-- [autoflow](https://github.com/fqix/autoflow)：`go install github.com/fqix/autoflow/cmd/autoflow@latest`
+- [autoflow](https://github.com/fqix/autoflow)：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh`（装到 `~/.local/bin`；也可以 `go install github.com/fqix/autoflow/cmd/autoflow@latest`）
 - macOS（密码存放在钥匙串，通过 `security` 读取）
 - [cotp](https://github.com/replydev/cotp)：`brew install cotp`；`tsh`（Teleport 客户端）
 

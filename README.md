@@ -4,7 +4,7 @@
 
 | Skill | 说明 |
 |---|---|
-| [mfa-login](mfa-login/) | 用 [cotp](https://github.com/replydev/cotp) 里的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录（macOS），底层调用 autoflow |
+| [mfa-login](mfa-login/) | 用 autoflow 管理的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录，底层调用 autoflow |
 | [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：交互式自动应答、多步编排 |
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
@@ -91,24 +91,24 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 ### 依赖
 
 - [autoflow](https://github.com/fqix/autoflow)：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh`（装到 `~/.local/bin`；也可以 `go install github.com/fqix/autoflow/cmd/autoflow@latest`）
-- macOS（密码存放在钥匙串，通过 `security` 读取）
-- [cotp](https://github.com/replydev/cotp)：`brew install cotp`；`tsh`（Teleport 客户端）
+- macOS（钥匙串）或 Linux（Secret Service，需要 `secret-tool`）：密码和 TOTP 密钥都存在这里
+- `tsh`（Teleport 客户端）
 
 ### 初始化
 
 1. 写 autoflow 配置：从 autoflow 仓库的 `examples/autoflow.example.yaml` 复制 `teleport`、`jms` 两个 flow 到 `~/.config/autoflow/10-mfa.yaml`，按本机环境修改 proxy、用户名、ssh 别名。这个文件只写秘密的来源，不写值，也不进 Git。
-2. 初始化 cotp：在终端运行一次 `cotp`，设置主密码。
-3. 把密码存进钥匙串。`-w` 后不带值，会提示输入，避免密码留在 shell 历史里：
+2. 把 Teleport 密码存进系统密钥库。两条命令都会提示输入，避免密码留在 shell 历史里：
    ```bash
-   security add-generic-password -s cotp-master -a "$USER" -w
-   security add-generic-password -s teleport -a <teleport 用户名> -w
+   security add-generic-password -s teleport -a <teleport 用户名> -w            # macOS
+   secret-tool store --label teleport service teleport account <teleport 用户名>  # Linux
    ```
-4. 添加 OTP 账号，issuer 要和配置里的 `cotp.issuer` 一致：
+3. 添加 OTP 账号，名字要和配置里的 `{otp: {name: ...}}` 一致。可以按提示粘贴 `otpauth://` 链接或 Base32 密钥（不回显），也可以用 `--qr` 识别二维码图片、剪贴板或屏幕区域：
    ```bash
-   cotp add --issuer Teleport --label <用户名>
-   cotp add --issuer JumpServer --label <用户名>
+   autoflow otp add teleport
+   autoflow otp add jumpserver --qr screen
    ```
-5. 自检：
+   已经在用 cotp 的话，`autoflow otp import-cotp` 可以一次迁移全部账号。
+4. 自检：
    ```bash
    autoflow lint && autoflow secrets check && autoflow check teleport
    ```
@@ -119,7 +119,7 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 - **JumpServer**：koko 先做公钥认证，再用 keyboard-interactive 询问 `[OTP Code]: `。autoflow 在 pty 里运行 `ssh -fN` 建立 ControlMaster 主连接并应答 OTP，有效期内后续 ssh 都复用这条连接。`ssh_direct` guard 用 `ssh -G` 解析实际目标，经过 ProxyJump / ProxyCommand 的连接一律拒绝，再加上别名白名单，防止把凭据交给其他主机。
 - 每个提示默认只应答一次，命中失败输出立即中止且不重试，避免反复输错导致锁号。
 
-密码和 TOTP 密钥都放在同一台机器上，也就意味着这台机器上的第二因素只靠钥匙串和 cotp 主密码来保护。请自行评估是否可以接受。
+密码和 TOTP 密钥都放在同一台机器上，也就意味着这台机器上的第二因素只靠系统钥匙串（登录密码）来保护。请自行评估是否可以接受。
 
 ## License
 

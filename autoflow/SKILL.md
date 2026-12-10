@@ -1,6 +1,6 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
@@ -64,7 +64,12 @@ autoflow check <flow> --targets <分组> --json
   - `launchctl bootstrap` / `bootout`，`systemctl --user enable --now` / `disable`，`loginctl enable-linger`。
 - 给 flow 的 check 配 `expires`（到期时间）或 `expires_in`（剩余时长）正则，keep 才能在到期前提前续期；否则只会在 check 失败后续期。
 
-## 编排进阶（失败分支 / on_fail / sensitive / handoff）
+## 编排进阶（依赖图 / 失败分支 / on_fail / sensitive / handoff）
+
+- **依赖图（needs，v0.3.0 起）**：step 加 `id` 和 `needs: [id...]`，flow 就按依赖图执行。互不依赖的步骤并行（`max_parallel` 默认 4），出现失败立即取消其他步骤、再执行 `on_fail`。
+  - 只有步骤之间真的互相独立时才用，例如多个集群 / 主机的只读检查；有先后关系的操作仍写成顺序步骤。
+  - 步骤只能读取它（直接或间接）依赖的步骤的 register，lint 会检查；含 handoff / proxy 的 flow 不能用 needs。
+  - 先用 `autoflow run <flow> --dry-run` 看分层（哪些步骤一起执行），再真实执行。模板见 autoflow 仓库的 `examples/dag.yaml`。
 
 - **失败后分支**：`ignore_error: true` 的 step 失败后流程继续，`register` 仍会记下失败时的 `rc` 和输出（v0.2.0 起）。后面的 step 用 `when: '{{ne .reg.<名字>.rc 0}}'` 只在失败时执行，用 `eq ... 0` 只在成功时执行。典型用法：先静默刷新 token，失败才走完整登录。
 

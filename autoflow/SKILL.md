@@ -1,6 +1,6 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、多步编排（run / interact / ensure，when / retry / register）、对一组主机或集群批量并发执行（--targets / inventory）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、多步编排（run / interact / ensure，when / retry / register）、对一组主机或集群批量并发执行（--targets / inventory）、常驻后台保持登录会话（keep / status / launchd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
@@ -34,6 +34,20 @@ autoflow check <flow> --targets <分组> --json
   - 建议加 `--fail-fast`，出现第一个失败后不再启动新目标。
 - 要把结果交给后续处理（统计、比对）时用 `--json`，从 `results[].status` / `exit_code` / `output` 取。终端或聊天里汇报时直接引用汇总表。
 - 多个目标 `ensure` 同一个登录 flow 是安全的：同一个 ensure 目标串行执行，只会登录一次。
+
+## 会话保持（keep）
+
+- 看状态：`autoflow status`。它会显示 keep 是否在运行，以及每个条目的到期时间、上次续期时间和下次检查时间，汇报时引用这张表。
+- 立即检查一轮：`autoflow keep --once`。只会处理配置里 `keep:` 列出的条目，需要续期时会真实登录、消耗 OTP。
+- 有条目显示 🛑 disabled 时，先读 `status` 里的原因：
+  - 凭据错误（退出码 3 / 4）：先排查密码 / OTP 来源。
+  - 「续期后到期时间没有延长」：把 `renew_before` 调到小于服务端的最长有效期。
+  - 处理完后执行 `autoflow keep --reset`。不要为了消掉停用状态而反复 reset：停用就是为了防止锁号。
+- 下面这些操作属于持久化配置，要先给用户看完整命令和影响，等用户批准后再执行：
+  - 新增 `keep:` 条目（等于让这台机器在后台自动完成第二因素）。
+  - `autoflow launchd install`。
+  - `launchctl bootstrap` / `bootout`。
+- 给 flow 的 check 配 `expires`（到期时间）或 `expires_in`（剩余时长）正则，keep 才能在到期前提前续期；否则只会在 check 失败后续期。
 
 ## 新增或修改 flow
 

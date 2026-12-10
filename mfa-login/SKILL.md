@@ -31,6 +31,13 @@ description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpSe
    - 说明结果和有效期，引用 autoflow 输出里的 `✅ check 通过` 行。
    - Teleport 还可以引用 `tsh status` 的 `Valid until`；JumpServer 可以引用 `ssh -O check <别名>` 的 `Master running`。
 
+## 后台保持登录
+
+想让 Teleport 或 JumpServer 的登录自动续期，不用每次手动登录，可以用 autoflow 的 keep（见 `autoflow` skill 的「会话保持」一节）。
+- 先用 `autoflow status` 看是否已经在运行。
+- 新增 keep 条目或安装 launchd，要先征得用户同意。
+- Teleport 的 `renew_before` 必须小于证书最长有效期（12h）：重新登录不会把到期时间延长到原会话结束之后。
+
 ## kubectl 经 Teleport
 
 `tsh login` 只拿到 Teleport 证书，不会自动把 kubectl 指向 Teleport 集群。kubectl 能不能用，要看当前生效的 kubeconfig 和 context。按下面的顺序只读排查：

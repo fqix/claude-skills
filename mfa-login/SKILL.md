@@ -1,55 +1,35 @@
 ---
 name: mfa-login
-description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpServer（SSH 2222 / koko）的 MFA 登录。遇到这些情况都应使用：tsh 报 "Active profile expired" 或证书过期、kubectl / tsh ssh 因 Teleport 登录失效报错、需要 ssh 到 jumpserver 或 jms-* 主机、ssh 卡在 "[OTP Code]:" / "Please Enter MFA Code"、要往 cotp 添加或核对 Teleport / JumpServer 的 OTP 账号、排查自动 MFA 登录失败。
+description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpServer（SSH 2222 / koko）的 MFA 登录，底层通过 autoflow 的 teleport / jms 两个 flow 执行。遇到这些情况都应使用：tsh 报 "Active profile expired" 或证书过期、kubectl / tsh ssh 因 Teleport 登录失效报错、需要 ssh 到 jumpserver 或 jms-* 主机、ssh 卡在 "[OTP Code]:" / "Please Enter MFA Code"、要往 cotp 添加或核对 Teleport / JumpServer 的 OTP 账号、排查自动 MFA 登录失败。
 ---
 
-# Teleport / JumpServer 的 cotp 自动 MFA 登录
+# Teleport / JumpServer 自动 MFA 登录
 
-这几项秘密都不经过对话和命令行参数：
-- cotp 主密码：存在钥匙串，service 名是 `COTP_KEYCHAIN`（默认 `cotp-master`）
-- Teleport 密码：存在钥匙串，service 名是 `TSH_KEYCHAIN`（默认 `teleport`）
-- TOTP 密钥：存在 cotp 加密库
+登录过程由 [autoflow](https://github.com/fqix/autoflow) 执行，配置在 `~/.config/autoflow/10-mfa.yaml`：
+- `teleport`：`tsh login --mfa-mode=otp`，自动回答密码和 OTP。
+- `jms`：`ssh -fN` 建立 ControlMaster 主连接，自动回答 `[OTP Code]:`。之后到同一别名的 ssh 都复用这条连接，不再问 MFA。
 
-脚本在用到时才从钥匙串读取，再通过 stdin、expect 或 askpass 交给目标程序。这样做是为了让密码、验证码和 Secret 不进入 shell 历史、`ps` 输出和对话记录。所以执行时也不要 echo 或打印这些值。
-
-脚本目录：`~/.claude/skills/mfa-login/scripts/`（下文简称 `scripts/`）
-
-| 脚本 | 作用 |
-|---|---|
-| `check.sh [ssh别名...]` | 只读自检：配置、依赖、钥匙串条目、cotp 账号、tsh 有效期、ControlMaster 是否存活；不带参数时检查 `JMS_HOSTS` |
-| `tsh-login.sh [tsh login 参数]` | 按配置里的 proxy / user 调用 `tsh-login.exp` |
-| `tsh-login.exp [tsh login 参数]` | expect 驱动 `tsh login --mfa-mode=otp`，自动填密码和 OTP |
-| `jms-ssh.sh <ssh 参数>` | 设置 `SSH_ASKPASS` 后执行 ssh，MFA 由 `jms-askpass.sh` 回答。只接受 `JMS_HOSTS` 对应的 JumpServer 地址，经过 ProxyJump / ProxyCommand 的连接直接拒绝（退出码 2），防止凭据被交给其他主机 |
-| `jms-askpass.sh` | askpass 程序，只能经 `jms-ssh.sh` 使用：`[xxx Code]:` 返回 cotp 验证码，发往 JumpServer 的 `user@host's password:` 返回 `JMS_KEYCHAIN` 里的密码，其他提示一律拒绝回答 |
-
-## 配置
-
-本机的环境相关值都在 skill 目录下的 `config.env`。这个文件不进 Git，字段说明见 `config.example.env`。它只包含地址、用户名、别名和钥匙串 service 名，不包含秘密，可以直接 `cat` 查看。
-
-开始前先读一遍 `config.env`，取出这几个值：
-- `TSH_PROXY` / `TSH_USER`：Teleport proxy 地址和用户名
-- `JMS_HOSTS`：`~/.ssh/config` 里指向 JumpServer 的 Host 别名，通常已开启 ControlMaster
-- `TELEPORT_KUBECONFIG`：现成的 Teleport kubeconfig 路径，可选
-- `*_OTP_ISSUER`：cotp 里账号的 issuer
-- `*_KEYCHAIN`：钥匙串 service 名
-
-脚本会自己加载这个文件，环境变量里已有的值优先。如果文件不存在，`check.sh` 会提示，这时让用户从 `config.example.env` 复制一份再修改。
+秘密都不经过对话：Teleport 密码存在钥匙串 service `teleport`，cotp 主密码存在钥匙串 `cotp-master`，TOTP 密钥存在 cotp 加密库里。autoflow 只在应答那一刻才取值，然后写进 pty，输出里会屏蔽成 `******`。执行时不要 echo、也不要打印这些值。autoflow 本身的用法和新增 flow 的写法见 `autoflow` skill。
 
 ## 流程
 
-1. **先自检**：执行 `scripts/check.sh`。如果 tsh 还在有效期内或 ControlMaster 还活着，就不需要重新登录，直接告诉用户即可。重复登录会在 Teleport 审计日志里多出记录，也会多消耗一次 OTP。
-   - 用户说「kubectl 连不上」，但 tsh 还有效：问题不在 MFA，而在 kubeconfig 选到了哪个集群。按下面「kubectl 经 Teleport」一节排查，不要重新登录。
-2. **Teleport**：
+1. **先检查**，不要直接登录：
    ```bash
-   ~/.claude/skills/mfa-login/scripts/tsh-login.sh
+   autoflow check teleport
+   autoflow check jms -p host=<别名>     # 不带 -p 时用默认别名
    ```
-   用 `tsh status` 确认 `Valid until` 已更新。输出开头的 `]11;?\[6n` 是 tsh 向终端查询颜色和光标位置的控制字符，可以忽略。
-3. **JumpServer**：
+   已满足就直接告诉用户，不要重复登录：重复登录会在 Teleport 审计日志里多一条记录，也会多消耗一次 OTP。
+   - 用户说「kubectl 连不上」，但 teleport 已满足：问题不在 MFA，而在 kubeconfig 选到了哪个集群。按下面「kubectl 经 Teleport」一节排查，不要重新登录。
+2. **登录**：
    ```bash
-   ~/.claude/skills/mfa-login/scripts/jms-ssh.sh <别名> <只读命令>
+   autoflow run teleport
+   autoflow run jms -p host=<别名>
    ```
-   只想建立主连接、供 VS Code Remote-SSH 或后续 ssh 复用时，执行 `jms-ssh.sh -fN <别名>`。在目标机上执行的命令同样要遵守用户的审批规则：只读命令可以直接执行，修改类命令要先问用户。
-4. **汇报**：说明登录结果和有效期，并引用 `tsh status` 或 `ssh -v` 里的 `Authenticated to ... using "keyboard-interactive"` 作为依据。
+   - `jms` 的别名必须在配置的 `params.host.allow` 白名单里；guard `ssh_direct` 会拒绝经过 ProxyJump / ProxyCommand 的目标。要新增一台 JumpServer，就把别名加进白名单。不要绕过白名单和 guard。
+   - 登录后在目标机上执行命令用普通的 `ssh <别名> <命令>`，它会复用主连接。命令本身仍要遵守用户的审批规则：只读命令可以直接执行，修改类命令要先问用户。
+3. **汇报**：
+   - 说明结果和有效期，引用 autoflow 输出里的 `✅ check 通过` 行。
+   - Teleport 还可以引用 `tsh status` 的 `Valid until`；JumpServer 可以引用 `ssh -O check <别名>` 的 `Master running`。
 
 ## kubectl 经 Teleport
 
@@ -58,7 +38,7 @@ description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpSe
 1. 先看 kubectl 现在用的是哪个集群：`echo $KUBECONFIG`、`kubectl config current-context`
    - 报 `current-context is not set`，或者连的是 `localhost:8080`，说明根本没选中集群。
 2. `tsh kube ls`：列出用户在 Teleport 上能访问的集群，`Selected` 一列标记当前选中的。
-3. 找现成的 Teleport kubeconfig：先看配置里的 `TELEPORT_KUBECONFIG`；没配的话 `ls ~/.kube/` 找。验证方法：
+3. 找现成的 Teleport kubeconfig：`ls ~/.kube/`，一般是 `teleport-*.yaml` 这类单独的文件。验证方法：
    ```bash
    kubectl --kubeconfig <文件> config get-contexts
    kubectl --kubeconfig <文件> version --request-timeout=15s
@@ -76,13 +56,13 @@ description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpSe
 只要会修改 cotp 库，都先把库备份到 scratchpad，并告诉用户备份路径。库文件是 `~/Library/Application Support/cotp/db.cotp`。
 
 ```bash
-printf '%s\n%s\n' "$(security find-generic-password -s <COTP_KEYCHAIN> -w)" '<BASE32 secret>' \
-  | cotp --password-stdin add --issuer <TSH_OTP_ISSUER 或 JMS_OTP_ISSUER> --label <用户名> --algorithm sha1 --digits 6 --period 30 --secret-stdin
+printf '%s\n%s\n' "$(security find-generic-password -s cotp-master -w)" '<BASE32 secret>' \
+  | cotp --password-stdin add --issuer <Teleport 或 JumpServer> --label <用户名> --algorithm sha1 --digits 6 --period 30 --secret-stdin
 ```
 
 - `--algorithm` 只接受小写：`sha1`、`sha256`、`sha512`、`md5`。写成 `SHA1` 会参数报错，退出码 2，库不会被修改。
-- 用户如果给的是 `otpauth://` 链接，从里面取出 `secret`、`algorithm`、`digits`、`period` 作为参数。issuer 统一用配置里的 `*_OTP_ISSUER`，不用链接里的域名，否则脚本按 issuer 找不到账号。
-- 添加前先用 `extract` 确认账号不存在，避免重复添加。
+- 用户如果给的是 `otpauth://` 链接，从里面取出 `secret`、`algorithm`、`digits`、`period` 作为参数。issuer 要和 autoflow 配置里 `cotp.issuer` 一致（目前是 `Teleport`、`JumpServer`），不用链接里的域名，否则按 issuer 找不到账号。
+- 添加前先用 `extract` 确认账号不存在，避免重复添加。添加后执行 `autoflow secrets check teleport_otp jms_otp`，确认能取到 6 位验证码。
 - 添加后要独立核对验证码：用 Python 标准库按 RFC 6238 算一次（HMAC-SHA1 + 动态截断），和 `cotp extract` 的结果比对。如果刚好跨过 30 秒边界导致不一致，重跑一次即可。
 - Secret 出现在对话里，本身就是一次暴露。要提醒用户：介意的话可以在服务端重新绑定 MFA。
 
@@ -96,11 +76,12 @@ printf '%s\n%s\n' "$(security find-generic-password -s <COTP_KEYCHAIN> -w)" '<BA
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| askpass 打印 `未处理的提示: Are you sure you want to continue connecting` | 首次连接，需要确认 host key。让用户手动 ssh 一次确认后再用 |
-| `jms-ssh: 拒绝自动应答` | 目标不在 `JMS_HOSTS` 中，或者连接经过跳板。确认要连的确实是 JumpServer 后，把别名加进 `config.env` 的 `JMS_HOSTS`；不要绕过这个检查 |
-| askpass 遇到 `Please Select MFA Option` | JumpServer 账号绑定了多种 MFA，脚本没有处理选择这一步。告诉用户：要么只保留 OTP，要么扩展 `jms-askpass.sh` 来回答选项序号 |
-| JumpServer 要求输密码，但钥匙串里没有 `JMS_KEYCHAIN` 条目 | 用户公钥没在 JumpServer 上登记。可以登记公钥，也可以让用户自己执行 `security add-generic-password -s <JMS_KEYCHAIN> -a <user> -w` |
-| 想确认确实走了 MFA，而不是复用了旧连接 | `jms-ssh.sh -v -o ControlMaster=no -o ControlPath=none <别名> hostname`，在输出里看 `keyboard-interactive` |
-| tsh 报 OTP 无效 | 先比对本机时间和服务端时间，再用上面的 RFC 6238 方法核对 cotp 里的 Secret |
-| `tsh ssh` / `kubectl` 还要 OTP | 集群开了每个会话都要 MFA（per-session MFA），`tsh-login.exp` 只处理 `tsh login` 这一步，需要另外处理 |
-| expect 退出码 124 | 等提示超时（60s）。用 `curl -s https://<proxy>/webapi/ping` 检查 proxy 是否可达；不要用 `--insecure` 绕过证书校验 |
+| `autoflow` 退出码 3（提示重复）或 4（命中 fail） | 密码或 OTP 不对，被要求重输或被拒绝。**不要重试**，否则可能锁号。先 `autoflow secrets check`，再比对本机时间，然后用上面的 RFC 6238 方法核对 cotp 里的 Secret |
+| 退出码 124（超时） | Teleport：用 `curl -s https://<proxy>/webapi/ping` 检查 proxy 是否可达，不要用 `--insecure` 绕过证书校验。JumpServer：看 echo 出来的最后一个提示，是否有 flow 没覆盖的新提示 |
+| `jms` 命中 fail `continue connecting` | 首次连接要确认 host key。让用户自己手动 ssh 一次，核对指纹后确认；不要自动回答 yes |
+| `jms` 报参数不在允许列表 | 别名不在 `params.host.allow` 里。确认要连的确实是 JumpServer 后，再加进 `~/.config/autoflow/10-mfa.yaml` |
+| guard `ssh_direct` 拒绝 | 该别名经过 ProxyJump / ProxyCommand。不要删掉 guard，先确认 ssh 配置是否符合预期 |
+| `jms` 命中 fail `Select MFA Option` | 账号绑定了多种 MFA。先问用户用哪种，再把这条从 `fail` 移到 `answers`：`{expect: 'Select MFA Option', text: '<序号>'}`；或者让用户只保留 OTP |
+| JumpServer 要求输入密码 | 用户公钥没在 JumpServer 上登记。可以登记公钥，也可以把密码存进钥匙串，再在 flow 里加一条 `password:` 应答 |
+| 想确认确实走了 MFA，而不是复用了旧连接 | `ssh -O exit <别名>` 会断开主连接**及所有复用它的会话**，执行前先问用户；断开后再 `autoflow run jms`，输出里能看到 `[OTP Code]:` 和 `应答 secret jms_otp` |
+| `tsh ssh` / `kubectl` 还要 OTP | 集群开了每个会话都要 MFA（per-session MFA）。`teleport` flow 只处理 `tsh login` 这一步，需要为具体命令另写 flow |

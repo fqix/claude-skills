@@ -4,7 +4,8 @@
 
 | Skill | 说明 |
 |---|---|
-| [mfa-login](mfa-login/) | 用 [cotp](https://github.com/replydev/cotp) 里的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录（macOS） |
+| [mfa-login](mfa-login/) | 用 [cotp](https://github.com/replydev/cotp) 里的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录（macOS），底层调用 autoflow |
+| [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：交互式自动应答、多步编排 |
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
@@ -16,7 +17,7 @@
 ```bash
 git clone https://github.com/fqix/claude-skills.git ~/github/claude-skills
 mkdir -p ~/.claude/skills
-for s in mfa-login dbhub ai-infra infra-troubleshoot cloud-shell commit-check; do
+for s in mfa-login autoflow dbhub ai-infra infra-troubleshoot cloud-shell commit-check; do
   ln -sfn ~/github/claude-skills/$s ~/.claude/skills/$s
 done
 ```
@@ -89,37 +90,34 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 
 ### 依赖
 
+- [autoflow](https://github.com/fqix/autoflow)：`go install github.com/fqix/autoflow/cmd/autoflow@latest`
 - macOS（密码存放在钥匙串，通过 `security` 读取）
-- [cotp](https://github.com/replydev/cotp)：`brew install cotp`
-- `expect`（macOS 自带）、`tsh`（Teleport 客户端）、OpenSSH ≥ 8.4（需支持 `SSH_ASKPASS_REQUIRE`）
+- [cotp](https://github.com/replydev/cotp)：`brew install cotp`；`tsh`（Teleport 客户端）
 
 ### 初始化
 
-1. 创建配置：
-   ```bash
-   cp ~/github/claude-skills/mfa-login/config.example.env ~/github/claude-skills/mfa-login/config.env
-   ```
-   按本机环境修改 `config.env`，它已被 `.gitignore` 忽略。
+1. 写 autoflow 配置：从 autoflow 仓库的 `examples/autoflow.example.yaml` 复制 `teleport`、`jms` 两个 flow 到 `~/.config/autoflow/10-mfa.yaml`，按本机环境修改 proxy、用户名、ssh 别名。这个文件只写秘密的来源，不写值，也不进 Git。
 2. 初始化 cotp：在终端运行一次 `cotp`，设置主密码。
 3. 把密码存进钥匙串。`-w` 后不带值，会提示输入，避免密码留在 shell 历史里：
    ```bash
    security add-generic-password -s cotp-master -a "$USER" -w
    security add-generic-password -s teleport -a <teleport 用户名> -w
    ```
-4. 添加 OTP 账号，issuer 要与 `config.env` 一致：
+4. 添加 OTP 账号，issuer 要和配置里的 `cotp.issuer` 一致：
    ```bash
    cotp add --issuer Teleport --label <用户名>
    cotp add --issuer JumpServer --label <用户名>
    ```
 5. 自检：
    ```bash
-   ~/github/claude-skills/mfa-login/scripts/check.sh
+   autoflow lint && autoflow secrets check && autoflow check teleport
    ```
 
 ### 原理
 
-- **Teleport**：`tsh` 没有传入 OTP 的参数，只能从终端读取。`tsh-login.exp` 用 expect 应答 `Enter password for Teleport user` 和 `Enter an OTP code from a device` 两个提示。
-- **JumpServer**：koko 先做公钥（或密码）认证，再用 keyboard-interactive 询问 `[OTP Code]: `。`jms-ssh.sh` 设置 `SSH_ASKPASS_REQUIRE=force`，让 ssh 把提示交给 `jms-askpass.sh`，由它从 cotp 取验证码。`jms-ssh.sh` 用 `ssh -G` 解析实际连接目标，只对 `JMS_HOSTS` 对应的 JumpServer 地址自动应答，经过 ProxyJump / ProxyCommand 的连接一律拒绝，防止把凭据交给其他主机。配合 `ControlMaster` 使用时，有效期内只需认证一次。
+- **Teleport**：`tsh` 没有传入 OTP 的参数，只能从终端读取。autoflow 在 pty 里运行 `tsh login --mfa-mode=otp`，应答 `Enter password for Teleport user` 和 `Enter an OTP code from a device` 两个提示。
+- **JumpServer**：koko 先做公钥认证，再用 keyboard-interactive 询问 `[OTP Code]: `。autoflow 在 pty 里运行 `ssh -fN` 建立 ControlMaster 主连接并应答 OTP，有效期内后续 ssh 都复用这条连接。`ssh_direct` guard 用 `ssh -G` 解析实际目标，经过 ProxyJump / ProxyCommand 的连接一律拒绝，再加上别名白名单，防止把凭据交给其他主机。
+- 每个提示默认只应答一次，命中失败输出立即中止且不重试，避免反复输错导致锁号。
 
 密码和 TOTP 密钥都放在同一台机器上，也就意味着这台机器上的第二因素只靠钥匙串和 cotp 主密码来保护。请自行评估是否可以接受。
 

@@ -1,0 +1,61 @@
+---
+name: autoflow
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、多步编排（run / interact / ensure，when / retry / register）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+---
+
+# autoflow
+
+autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
+- 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
+- 配置里只写秘密的**来源**（钥匙串、cotp、内置 TOTP、命令、环境变量），不写值。
+- 完整字段见仓库 README 和 `examples/autoflow.example.yaml`。
+
+## 执行已有 flow
+
+1. `autoflow list` 查看有哪些 flow 和参数。
+2. `autoflow check <flow> [-p k=v]`：已满足（例如已经登录）就不要再执行。重复执行会多消耗 OTP，审计日志里也会多一条记录。
+3. `autoflow run <flow> [-p k=v]`。只想看计划时加 `--dry-run`：它会跑 guard 和 check（都是只读），但不取秘密、不执行 step。
+4. 汇报时引用输出里的进度行（`✅ 1/2 › …`）和 check 结果作为依据。
+
+flow 里如果包含修改类命令（改远程主机、改集群、删除文件），执行前仍要遵守用户的审批规则：配置写好了，不代表每次执行都已经获得批准。
+
+## 新增或修改 flow
+
+1. 先说明方案：
+   - 要自动化的命令、会出现哪些提示、用哪个秘密来源。
+   - 如果是修改类操作，说明作用对象。
+2. 写到 `~/.config/autoflow/<序号>-<主题>.yaml`，建议一个主题一个文件。改已有文件前，先把它备份到 scratchpad。
+3. 按下面的安全默认值写：
+   - 命令优先用**数组形式**（`run: [prog, arg]`），不经过 shell，不用处理转义。必须用字符串形式时，拼接参数要用 `{{quote .params.x}}`。
+   - 每个 `answers` 都要写得足够具体，并且保留 `max: 1`（默认值）。确实会重复出现的提示才放宽 `max`。
+   - 一定要写 `fail` 规则，匹配「密码错误 / 被拒绝 / 账号锁定」等输出：命中后立即中止，也不会重试。
+   - 会把凭据发给远程主机的 flow，要加 `params.allow` 白名单；如果走 ssh，还要加 `guards: [{ssh_direct: ...}]`。
+   - 能判断「是否已达成」的 flow 都写 `check`：这样 flow 是幂等的，也能被其他 flow `ensure` 引用。
+   - 秘密只能出现在 `answers[].send` 里，不要写进命令参数，也不要用 `command` 来源去回显秘密。
+4. 按顺序验证：
+   1. `autoflow lint`
+   2. `autoflow secrets check <新 secret>`：只显示长度，不显示值。
+   3. `autoflow run <flow> --dry-run`
+   4. 真实执行一次：会消耗 OTP 或产生副作用的，先告诉用户。
+5. 新增的 secret 需要往钥匙串或 cotp 里写入值时，让用户自己执行写入命令（例如 `security add-generic-password -s <service> -a <account> -w`，不带值会提示输入），不要在对话里传递秘密。
+
+## 退出码
+
+| 码 | 含义 | 处理 |
+|---|---|---|
+| 0 | 成功，或 check 已满足 | — |
+| 1 | step 失败、check 执行后仍不满足、命令非 0 退出 | 看 `❌` 行和上面的输出 |
+| 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过 |
+| 3 | 同一提示超过 `max` 次 | 多半是密码或 OTP 错了，被要求重输。**不要重试**，先查秘密来源和时间同步，再告诉用户 |
+| 4 | 命中 `fail` 规则 | 同上，不要重试 |
+| 124 | 超时 | 网络或提示正则没匹配上（可以用 `--dry-run` 看实际要匹配的正则，对照 echo 出来的真实提示） |
+
+## 排障
+
+| 现象 | 处理 |
+|---|---|
+| 一直卡到超时，echo 里能看到提示 | 正则没匹配上：提示里的括号、问号要转义；行尾有空格时用 `\s*$` |
+| 提示出现了，但没有应答 | 同上；或者提示前有终端控制序列。autoflow 匹配的是原始输出，控制序列只在转发时去掉，正则不要依赖行首 `^` |
+| `secrets check` 报 cotp 输出不是纯数字 | issuer / label 匹配到了多个账号，或者一个都没匹配到；cotp 的 `extract` 是整串通配匹配 |
+| guard `ssh_direct` 拒绝 | 目标配置了 ProxyJump / ProxyCommand。确认要连的确实是目标主机后再改 ssh 配置；不要删掉 guard |
+| 输出里出现 `******` | 正常现象：已发送的秘密（包括终端回显）都会被屏蔽 |

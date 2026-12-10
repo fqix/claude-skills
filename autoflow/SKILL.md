@@ -1,13 +1,13 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、常驻后台保持登录会话（keep / status / launchd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
-- 配置里只写秘密的**来源**（钥匙串、cotp、内置 TOTP、命令、环境变量），不写值。
+- 配置里只写秘密的**来源**（系统密钥库、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
 - 完整字段见仓库 README 和 `examples/autoflow.example.yaml`。
 
 ## 执行已有 flow
@@ -37,13 +37,16 @@ autoflow check <flow> --targets <分组> --json
 
 ## OTP 账号（autoflow otp）
 
-- autoflow 可以自己管理 TOTP 账号：存在钥匙串 service `autoflow-otp` 里，在 flow 里用 `secrets: {x: {otp: {name: <名字>}}}` 引用。
+- autoflow 可以自己管理 TOTP 账号：存在系统密钥库 service `autoflow-otp` 里（macOS 钥匙串 / Linux Secret Service），在 flow 里用 `secrets: {x: {otp: {name: <名字>}}}` 引用。
 - 只读操作可以直接做：`autoflow otp list`（只显示参数）、`autoflow otp code <名字>`。
-- 下面这些会改动钥匙串，要先给用户看完整命令、等用户批准：
+- 下面这些会改动密钥库，要先给用户看完整命令、等用户批准：
   - `otp add`
   - `otp rm --yes`
   - `otp import-cotp`（先跑 `--dry-run` 给用户看会导入哪些账号）
-- 密钥不要出现在对话或命令行参数里。`otp add` 只从不回显的终端、管道或 `--qr` 图片读取。
+- 密钥不要出现在对话或命令行参数里。`otp add` 只从这几个地方读取：不回显的终端、管道、`--qr` 图片。
+  - `--qr` 可以是图片路径、`clipboard`（剪贴板图片）或 `screen`（让用户拖选屏幕区域）。
+  - macOS 用自带的 CoreImage 识别，不用装工具；Linux 需要 `zbarimg`，剪贴板还要 `wl-paste` 或 `xclip`，截屏还要 `grim`+`slurp` / `gnome-screenshot` 等。缺什么报错里会写明。
+  - `clipboard` 和 `screen` 需要用户在自己的桌面上操作。Claude 只能导入用户明确给出路径的图片文件。
   - 用户把 otpauth 链接贴到对话里时：提醒这算一次暴露，建议用户自己在终端运行 `autoflow otp add <名字>` 再粘贴。
 - `otp add` 之后会显示当前验证码，让用户和手机上的核对一致。
 
@@ -57,8 +60,8 @@ autoflow check <flow> --targets <分组> --json
   - 处理完后执行 `autoflow keep --reset`。不要为了消掉停用状态而反复 reset：停用就是为了防止锁号。
 - 下面这些操作属于持久化配置，要先给用户看完整命令和影响，等用户批准后再执行：
   - 新增 `keep:` 条目（等于让这台机器在后台自动完成第二因素）。
-  - `autoflow launchd install`。
-  - `launchctl bootstrap` / `bootout`。
+  - `autoflow service install`（`launchd install` 是它的别名）。
+  - `launchctl bootstrap` / `bootout`，`systemctl --user enable --now` / `disable`，`loginctl enable-linger`。
 - 给 flow 的 check 配 `expires`（到期时间）或 `expires_in`（剩余时长）正则，keep 才能在到期前提前续期；否则只会在 check 失败后续期。
 
 ## 编排进阶（on_fail / sensitive / handoff）
@@ -74,6 +77,16 @@ autoflow check <flow> --targets <分组> --json
   - 典型用法：自动过 OTP 后进入远程 shell。
   - 只能由用户在交互式终端里运行。Claude 的 Bash 工具没有终端，会报「handoff 需要在交互式终端里运行」：这时把命令给用户自己执行，不要尝试绕过。
   - 含 handoff 的 flow 不能批量执行，也不能放进 keep。
+
+## ssh ProxyCommand（autoflow proxy）
+
+- 用途：让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码 + OTP 的堡垒机时自动完成登录。`~/.ssh/config` 里写 `ProxyCommand autoflow proxy <flow> -p target=%h:%p`，flow 的最后一步是 `interact: {run: [ssh, <堡垒机>, -W, "{{.params.target}}"], proxy: true, echo: false}`。模板见 autoflow 仓库的 `examples/ssh-proxycommand.yaml`。
+- 堡垒机必须支持 `-W`（direct-tcpip 转发）。先让用户手动执行 `ssh <堡垒机> -W <目标>:22` 确认：能看到 `SSH-2.0-...` banner 就说明支持。不支持的堡垒机（只给交互菜单的那种）用不了 proxy，改用 handoff。
+- flow 里加 `guards: [{ssh_direct: <堡垒机>}]`：确保密码只发给直连的堡垒机，也能防止 `Host` 通配同时匹配到堡垒机、导致 ssh 递归调用 autoflow。
+- 建议在堡垒机的 Host 段加 `ControlMaster auto` / `ControlPath` / `ControlPersist 10m`，后续连接复用登录，不再消耗 OTP。
+- 调试：`autoflow proxy <flow> -p target=x:22 --dry-run` 看计划；`ssh -o ProxyCommand='autoflow proxy <flow> -v -p target=%h:%p' <host>` 在 stderr 看实时日志。不加 `-v` 时只有失败才输出。
+- 修改 `~/.ssh/config` 属于本地 SSH 配置变更：先把要加的 Host 段完整给用户看，等用户批准后再写入。
+- 并发连接会按 flow 逐个登录；跨进程 OTP 账本（keep 状态文件旁的 `otp-ledger.json`）保证不会重复发送同一个验证码，第二个连接可能要等下一个验证码周期（最多约 30 秒）。
 
 ## 新增或修改 flow
 
@@ -94,7 +107,7 @@ autoflow check <flow> --targets <分组> --json
    2. `autoflow secrets check <新 secret>`：只显示长度，不显示值。
    3. `autoflow run <flow> --dry-run`
    4. 真实执行一次：会消耗 OTP 或产生副作用的，先告诉用户。
-5. 新增的 secret 需要往钥匙串或 cotp 里写入值时，让用户自己执行写入命令（例如 `security add-generic-password -s <service> -a <account> -w`，不带值会提示输入），不要在对话里传递秘密。
+5. 新增的 secret 需要往钥匙串或 cotp 里写入值时，让用户自己执行写入命令（macOS：`security add-generic-password -s <service> -a <account> -w`，不带值会提示输入；Linux：`secret-tool store --label <名称> service <service> account <account>`，会提示输入），不要在对话里传递秘密。
 
 ## 退出码
 

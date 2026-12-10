@@ -1,6 +1,6 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、多步编排（run / interact / ensure，when / retry / register）、对一组主机或集群批量并发执行（--targets / inventory）、常驻后台保持登录会话（keep / status / launchd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、常驻后台保持登录会话（keep / status / launchd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
@@ -41,13 +41,27 @@ autoflow check <flow> --targets <分组> --json
 - 立即检查一轮：`autoflow keep --once`。只会处理配置里 `keep:` 列出的条目，需要续期时会真实登录、消耗 OTP。
 - 有条目显示 🛑 disabled 时，先读 `status` 里的原因：
   - 凭据错误（退出码 3 / 4）：先排查密码 / OTP 来源。
-  - 「续期后到期时间没有延长」：把 `renew_before` 调到小于服务端的最长有效期。
+  - 「续期后到期时间没有延长」：说明这个系统在会话仍有效时不会真正重新登录（例如 Teleport 的 `tsh login`）。去掉这个条目的 `renew_before`，只配 `interval`，让 keep 在会话过期后再登录。
   - 处理完后执行 `autoflow keep --reset`。不要为了消掉停用状态而反复 reset：停用就是为了防止锁号。
 - 下面这些操作属于持久化配置，要先给用户看完整命令和影响，等用户批准后再执行：
   - 新增 `keep:` 条目（等于让这台机器在后台自动完成第二因素）。
   - `autoflow launchd install`。
   - `launchctl bootstrap` / `bootout`。
 - 给 flow 的 check 配 `expires`（到期时间）或 `expires_in`（剩余时长）正则，keep 才能在到期前提前续期；否则只会在 check 失败后续期。
+
+## 编排进阶（on_fail / sensitive / handoff）
+
+- **on_fail**：flow 失败（包括执行后 check 仍不满足）时按顺序执行的清理步骤。
+  - 模板可用 `{{.fail.step}}` 和 `{{.fail.error}}`。
+  - 每步独立执行，失败只记 🟡；返回的仍是原错误；Ctrl-C 后也会执行。
+  - 写修改类 flow 时，优先把回滚写进 `on_fail`。
+- **sensitive + send_reg**：用命令临时取到的值（一次性 token 等）不要写进模板。
+  - 用 `register` 加 `sensitive: true` 保存，再用 interact 的 `send_reg` 发给提示。
+  - lint 会拒绝模板里引用敏感 register 的 `.out`；执行时输出显示「sensitive：输出已隐藏」。
+- **handoff**：interact 加 `handoff: true`，自动应答完（命中 `success`，或每条应答都用过）后把终端交还给用户。
+  - 典型用法：自动过 OTP 后进入远程 shell。
+  - 只能由用户在交互式终端里运行。Claude 的 Bash 工具没有终端，会报「handoff 需要在交互式终端里运行」：这时把命令给用户自己执行，不要尝试绕过。
+  - 含 handoff 的 flow 不能批量执行，也不能放进 keep。
 
 ## 新增或修改 flow
 

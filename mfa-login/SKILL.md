@@ -27,6 +27,7 @@ description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpSe
    ```
    - `jms` 的别名必须在配置的 `params.host.allow` 白名单里；guard `ssh_direct` 会拒绝经过 ProxyJump / ProxyCommand 的目标。要新增一台 JumpServer，就把别名加进白名单。不要绕过白名单和 guard。
    - 登录后在目标机上执行命令用普通的 `ssh <别名> <命令>`，它会复用主连接。命令本身仍要遵守用户的审批规则：只读命令可以直接执行，修改类命令要先问用户。
+   - 用户想要一个自动过完 OTP 的交互式 shell：如果配置里有带 `handoff: true` 的 flow（如 `jms-shell`），让用户在自己的终端里运行 `autoflow run jms-shell`。Claude 的 Bash 工具没有终端，handoff 跑不起来。
 3. **汇报**：
    - 说明结果和有效期，引用 autoflow 输出里的 `✅ check 通过` 行。
    - Teleport 还可以引用 `tsh status` 的 `Valid until`；JumpServer 可以引用 `ssh -O check <别名>` 的 `Master running`。
@@ -36,7 +37,7 @@ description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpSe
 想让 Teleport 或 JumpServer 的登录自动续期，不用每次手动登录，可以用 autoflow 的 keep（见 `autoflow` skill 的「会话保持」一节）。
 - 先用 `autoflow status` 看是否已经在运行。
 - 新增 keep 条目或安装 launchd，要先征得用户同意。
-- Teleport 的 `renew_before` 必须小于证书最长有效期（12h）：重新登录不会把到期时间延长到原会话结束之后。
+- Teleport 的 profile 还有效时，`tsh login` 不会重新认证（不问密码和 OTP），到期时间也不变，所以提前续期无效。keep 条目只配 `interval`（例如 `{flow: teleport, interval: 5m}`），会话过期、check 失败后再登录，最长中断约一个 `interval`。
 
 ## kubectl 经 Teleport
 

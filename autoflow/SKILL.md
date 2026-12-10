@@ -1,6 +1,6 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、多步编排（run / interact / ensure，when / retry / register）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、多步编排（run / interact / ensure，when / retry / register）、对一组主机或集群批量并发执行（--targets / inventory）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
@@ -19,6 +19,22 @@ autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.co
 
 flow 里如果包含修改类命令（改远程主机、改集群、删除文件），执行前仍要遵守用户的审批规则：配置写好了，不代表每次执行都已经获得批准。
 
+## 批量执行
+
+```bash
+autoflow run <flow> --targets <分组或目标,...> [--parallel 4] [--fail-fast] [--json]
+autoflow check <flow> --targets <分组> --json
+```
+
+- `--targets` 每项可以是 inventory 分组名（展开为成员），也可以是单个目标值；目标代入哪个参数由 `--target-param` 指定，flow 只有一个参数时可以省略。
+- 全部目标先统一校验参数（`allow` / `allow_from`），有一个不合法就整体退出 2，任何目标都不会执行。
+- 批量执行修改类 flow 前：
+  - 先 `--dry-run`：汇总表里每个目标显示 `📝 planned`。
+  - 再把目标列表和命令给用户确认。批量操作的影响面是单次的 N 倍，审批要覆盖全部目标。
+  - 建议加 `--fail-fast`，出现第一个失败后不再启动新目标。
+- 要把结果交给后续处理（统计、比对）时用 `--json`，从 `results[].status` / `exit_code` / `output` 取。终端或聊天里汇报时直接引用汇总表。
+- 多个目标 `ensure` 同一个登录 flow 是安全的：同一个 ensure 目标串行执行，只会登录一次。
+
 ## 新增或修改 flow
 
 1. 先说明方案：
@@ -31,6 +47,7 @@ flow 里如果包含修改类命令（改远程主机、改集群、删除文件
    - 一定要写 `fail` 规则，匹配「密码错误 / 被拒绝 / 账号锁定」等输出：命中后立即中止，也不会重试。
    - 会把凭据发给远程主机的 flow，要加 `params.allow` 白名单；如果走 ssh，还要加 `guards: [{ssh_direct: ...}]`。
    - 能判断「是否已达成」的 flow 都写 `check`：这样 flow 是幂等的，也能被其他 flow `ensure` 引用。
+   - 会批量执行的 flow，把目标列表写进 `inventory` 分组，参数用 `allow_from: <分组>` 限定，不要把允许值散落在各个 flow 的 `allow` 里。
    - 秘密只能出现在 `answers[].send` 里，不要写进命令参数，也不要用 `command` 来源去回显秘密。
 4. 按顺序验证：
    1. `autoflow lint`

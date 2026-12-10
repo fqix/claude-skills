@@ -73,7 +73,7 @@ autoflow check <flow> --targets <分组> --json
 
 - **步骤间传值（outputs，v0.3.0 起）**：同 GitHub Actions 的 `$GITHUB_OUTPUT`。
   - 带 `id` 的 run / interact 步骤往 `$AUTOFLOW_OUTPUT` 追加 `key=value`（多行用 `key<<EOF` ... `EOF`），并在 `outputs: [key]` 里声明；后面用 `{{.steps.<id>.outputs.<key>}}` 读取。
-  - `{{.steps.<id>.outcome}}`（success / failure / skipped）和 `.rc` 可用于 `when` 和 `on_fail`。
+  - `{{.steps.<id>.outcome}}`（success / failure / cancelled / skipped）和 `.rc` 可用于 `when` 和 `on_fail`。
   - 只需要一两个值时优先用 outputs，不要用 `register` 再在模板里切字符串。
   - 密码、token 放 `sensitive_outputs`，只能用 `send_reg: <id>.<key>` 发送；`$AUTOFLOW_OUTPUT` 是管道，不落盘。模板见 `examples/outputs.yaml`。
 

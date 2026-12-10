@@ -1,6 +1,6 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
@@ -87,6 +87,15 @@ autoflow check <flow> --targets <分组> --json
 - 调试：`autoflow proxy <flow> -p target=x:22 --dry-run` 看计划；`ssh -o ProxyCommand='autoflow proxy <flow> -v -p target=%h:%p' <host>` 在 stderr 看实时日志。不加 `-v` 时只有失败才输出。
 - 修改 `~/.ssh/config` 属于本地 SSH 配置变更：先把要加的 Host 段完整给用户看，等用户批准后再写入。
 - 并发连接会按 flow 逐个登录；跨进程 OTP 账本（keep 状态文件旁的 `otp-ledger.json`）保证不会重复发送同一个验证码，第二个连接可能要等下一个验证码周期（最多约 30 秒）。
+
+## 浏览器登录（browser step）
+
+- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。模板见 autoflow 仓库的 `examples/web-login.yaml`。
+- 会话保存在 `~/.local/state/autoflow/browser/<state>.json`（0600，含 cookie，按密码对待）；配 `check.browser` 后只有会话失效才重新登录，也能放进 keep。同一个 flow 用于多个主机时，`state` 写成模板（如 `web-{{.params.host}}`），每个主机一份会话，否则会互相覆盖。
+- 首次使用要 `autoflow browser install`：会下载 Playwright 驱动和 Chromium（约 800 MB，Linux 实测：浏览器 681 MB + 驱动 135 MB，放在用户缓存目录）。这是下载操作，先告诉用户大小和位置，等批准；`autoflow browser status` 只读检查。
+- 写选择器前先只读看页面：可以用 Claude 的浏览器工具打开登录页，读出表单字段的 `name` / `id` / `autocomplete`，不要猜。调试时可临时加 `headed: true` 让用户看到窗口。
+- Go 正则（RE2）不支持 `(?!...)` 之类的环视，`wait_url` / `expect_url` 用白名单写法，例如 `'^https://grafana\.example\.com/(?:$|d/)'`；`autoflow lint` 会报出不支持的写法。
+- 不用于 Google、GitHub 等公共登录：它们会拦截自动化浏览器，也不要尝试伪装或绕过人机验证。这些场景用 token（`examples/github.yaml`、`examples/google-cloud.yaml`）。
 
 ## 新增或修改 flow
 

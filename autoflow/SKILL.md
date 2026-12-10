@@ -1,6 +1,6 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
@@ -64,7 +64,9 @@ autoflow check <flow> --targets <分组> --json
   - `launchctl bootstrap` / `bootout`，`systemctl --user enable --now` / `disable`，`loginctl enable-linger`。
 - 给 flow 的 check 配 `expires`（到期时间）或 `expires_in`（剩余时长）正则，keep 才能在到期前提前续期；否则只会在 check 失败后续期。
 
-## 编排进阶（on_fail / sensitive / handoff）
+## 编排进阶（失败分支 / on_fail / sensitive / handoff）
+
+- **失败后分支**：`ignore_error: true` 的 step 失败后流程继续，`register` 仍会记下失败时的 `rc` 和输出（v0.2.0 起）。后面的 step 用 `when: '{{ne .reg.<名字>.rc 0}}'` 只在失败时执行，用 `eq ... 0` 只在成功时执行。典型用法：先静默刷新 token，失败才走完整登录。
 
 - **on_fail**：flow 失败（包括执行后 check 仍不满足）时按顺序执行的清理步骤。
   - 模板可用 `{{.fail.step}}` 和 `{{.fail.error}}`。
@@ -95,6 +97,8 @@ autoflow check <flow> --targets <分组> --json
 - 首次使用要 `autoflow browser install`：会下载 Playwright 驱动和 Chromium（约 800 MB，Linux 实测：浏览器 681 MB + 驱动 135 MB，放在用户缓存目录）。这是下载操作，先告诉用户大小和位置，等批准；`autoflow browser status` 只读检查。
 - 写选择器前先只读看页面：可以用 Claude 的浏览器工具打开登录页，读出表单字段的 `name` / `id` / `autocomplete`，不要猜。调试时可临时加 `headed: true` 让用户看到窗口。
 - Go 正则（RE2）不支持 `(?!...)` 之类的环视，`wait_url` / `expect_url` 用白名单写法，例如 `'^https://grafana\.example\.com/(?:$|d/)'`；`autoflow lint` 会报出不支持的写法。
+- 不写 `state` 时每次用全新的浏览器、不保存会话。适合每次都必须看到登录页的场景（如 OAuth 设备授权批准）。
+- OAuth：对接自己的 IdP（Keycloak / Dex 等）的设备授权和客户端凭据，模板见 `examples/oauth.yaml`。token 存在 `~/.cache/autoflow/oauth/<名字>.json`（0600，含 access / refresh token，按密码对待，不要 cat 到对话里），check 输出 `expires_in`，keep 可以提前续期。换 IdP 时按页面实际字段改选择器。
 - 不用于 Google、GitHub 等公共登录：它们会拦截自动化浏览器，也不要尝试伪装或绕过人机验证。这些场景用 token（`examples/github.yaml`、`examples/google-cloud.yaml`）。
 
 ## 新增或修改 flow

@@ -59,6 +59,15 @@ description: 用 cotp 里的 TOTP 自动完成 Teleport（tsh login）和 JumpSe
 
 `tsh kube login` 之后再执行 `kubectl` 时又被要求输入 OTP，说明集群开了每个会话都要 MFA（per-session MFA），见下面排障表。
 
+## 用 autoflow otp 代替 cotp（可选）
+
+autoflow 自带 OTP 账号管理（见 `autoflow` skill 的「OTP 账号」一节）。迁移方式：
+1. `autoflow otp import-cotp --dry-run`：看会导入哪些账号、生成什么名字。
+2. 用户批准后，执行 `autoflow otp import-cotp`。
+3. 把 `~/.config/autoflow/10-mfa.yaml` 里的 `{cotp: {issuer: X}}` 改成 `{otp: {name: <名字>}}`，然后用 `autoflow secrets check` 和一次真实登录验证。
+
+迁移后这一节下面的 cotp 操作就用不到了；cotp 库先保留，作为备份。
+
 ## 添加或更新 cotp 账号
 
 只要会修改 cotp 库，都先把库备份到 scratchpad，并告诉用户备份路径。库文件是 `~/Library/Application Support/cotp/db.cotp`。

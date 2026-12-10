@@ -35,6 +35,18 @@ autoflow check <flow> --targets <分组> --json
 - 要把结果交给后续处理（统计、比对）时用 `--json`，从 `results[].status` / `exit_code` / `output` 取。终端或聊天里汇报时直接引用汇总表。
 - 多个目标 `ensure` 同一个登录 flow 是安全的：同一个 ensure 目标串行执行，只会登录一次。
 
+## OTP 账号（autoflow otp）
+
+- autoflow 可以自己管理 TOTP 账号：存在钥匙串 service `autoflow-otp` 里，在 flow 里用 `secrets: {x: {otp: {name: <名字>}}}` 引用。
+- 只读操作可以直接做：`autoflow otp list`（只显示参数）、`autoflow otp code <名字>`。
+- 下面这些会改动钥匙串，要先给用户看完整命令、等用户批准：
+  - `otp add`
+  - `otp rm --yes`
+  - `otp import-cotp`（先跑 `--dry-run` 给用户看会导入哪些账号）
+- 密钥不要出现在对话或命令行参数里。`otp add` 只从不回显的终端、管道或 `--qr` 图片读取。
+  - 用户把 otpauth 链接贴到对话里时：提醒这算一次暴露，建议用户自己在终端运行 `autoflow otp add <名字>` 再粘贴。
+- `otp add` 之后会显示当前验证码，让用户和手机上的核对一致。
+
 ## 会话保持（keep）
 
 - 看状态：`autoflow status`。它会显示 keep 是否在运行，以及每个条目的到期时间、上次续期时间和下次检查时间，汇报时引用这张表。

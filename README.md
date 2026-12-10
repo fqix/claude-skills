@@ -5,7 +5,7 @@
 | Skill | 说明 |
 |---|---|
 | [mfa-login](mfa-login/) | 用 autoflow 管理的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录，底层调用 autoflow |
-| [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：交互式自动应答、多步编排 |
+| [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：交互式自动应答、多步编排（依赖图并行、步骤间命名输出、on_fail）、批量执行、ssh ProxyCommand、浏览器登录、OAuth、会话保持 |
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |

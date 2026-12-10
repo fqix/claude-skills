@@ -6,15 +6,17 @@ description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
+- 用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
-- 配置里只写秘密的**来源**（系统密钥库、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
+- 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
 - 完整字段见仓库 README 和 `examples/autoflow.example.yaml`。
 
 ## 执行已有 flow
 
 1. `autoflow list` 查看有哪些 flow 和参数。
 2. `autoflow check <flow> [-p k=v]`：已满足（例如已经登录）就不要再执行。重复执行会多消耗 OTP，审计日志里也会多一条记录。
-3. `autoflow run <flow> [-p k=v]`。只想看计划时加 `--dry-run`：它会跑 guard 和 check（都是只读），但不取秘密、不执行 step。
+3. `autoflow run <flow> [-p k=v]`。只想看计划时加 `--dry-run`：它会跑 guard 和 check（都是只读），但不取秘密、不执行 step；依赖图 flow 会先打印图，register 和输出用 `‹…›` 占位值显示。
 4. 汇报时引用输出里的进度行（`✅ 1/2 › …`）和 check 结果作为依据。
 
 flow 里如果包含修改类命令（改远程主机、改集群、删除文件），执行前仍要遵守用户的审批规则：配置写好了，不代表每次执行都已经获得批准。
@@ -126,12 +128,13 @@ autoflow check <flow> --targets <分组> --json
    - 能判断「是否已达成」的 flow 都写 `check`：这样 flow 是幂等的，也能被其他 flow `ensure` 引用。
    - 会批量执行的 flow，把目标列表写进 `inventory` 分组，参数用 `allow_from: <分组>` 限定，不要把允许值散落在各个 flow 的 `allow` 里。
    - 秘密只能出现在 `answers[].send` 里，不要写进命令参数，也不要用 `command` 来源去回显秘密。
+   - 后面的步骤只需要前面步骤的一两个值时，用 `outputs`（写 `$AUTOFLOW_OUTPUT`，读 `{{.steps.<id>.outputs.<key>}}`），不要用 `register` 再在模板里切字符串；命令临时取到的密码、token 放 `sensitive_outputs`，用 `send_reg: <id>.<key>` 发送。
 4. 按顺序验证：
    1. `autoflow lint`
    2. `autoflow secrets check <新 secret>`：只显示长度，不显示值。
    3. `autoflow run <flow> --dry-run`
    4. 真实执行一次：会消耗 OTP 或产生副作用的，先告诉用户。
-5. 新增的 secret 需要往钥匙串或 cotp 里写入值时，让用户自己执行写入命令（macOS：`security add-generic-password -s <service> -a <account> -w`，不带值会提示输入；Linux：`secret-tool store --label <名称> service <service> account <account>`，会提示输入），不要在对话里传递秘密。
+5. 新增的 secret 需要写入值时：OTP 账号让用户自己在终端运行 `autoflow otp add <名字>`（见上面「OTP 账号」）；其他秘密让用户自己执行写入命令（macOS：`security add-generic-password -s <service> -a <account> -w`，不带值会提示输入；Linux：`secret-tool store --label <名称> service <service> account <account>`，会提示输入），不要在对话里传递秘密。
 
 ## 退出码
 
@@ -153,3 +156,6 @@ autoflow check <flow> --targets <分组> --json
 | `secrets check` 报 cotp 输出不是纯数字 | issuer / label 匹配到了多个账号，或者一个都没匹配到；cotp 的 `extract` 是整串通配匹配 |
 | guard `ssh_direct` 拒绝 | 目标配置了 ProxyJump / ProxyCommand。确认要连的确实是目标主机后再改 ssh 配置；不要删掉 guard |
 | 输出里出现 `******` | 正常现象：已发送的秘密（包括终端回显）都会被屏蔽 |
+| `declared outputs not written to $AUTOFLOW_OUTPUT: x` | 命令没写出声明的键：检查是不是写到了 stdout（要 `>> "$AUTOFLOW_OUTPUT"`），或命令提前退出。只在部分情况下才有的值不要声明，或者总是写一个空值 `x=` |
+| lint 报 `uses step "x", which has not run yet` / `which it does not need` | 引用了后面才执行的步骤，或依赖图里没 `needs` 它。调整顺序或补上 `needs`，不要删掉引用绕过 |
+| lint 报 `cannot read an id with '-'` | 模板里写不了 `.steps.cluster-a`；要在模板里读输出的步骤，id 不要带 `-`（`send_reg: cluster-a.key` 不受影响） |

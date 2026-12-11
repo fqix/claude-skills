@@ -39,7 +39,7 @@ autoflow v0.5.0 起，OTP 账号可以用主密钥加密存放。启用后，`au
 1. 需要登录时先看 `autoflow otp key status`（只读，不需要密钥）：
    - `not protected by a master key`：没启用，直接登录。
    - `protected ...` 且 `... provides that key`：当前环境拿得到密钥（来自环境变量或配置里的 `otp_key`），直接登录。
-   - `protected ...` 且 `no master key at hand`：Claude 的 Bash 工具没有终端，autoflow 没法提示输入。**不要运行 `autoflow run`**：autoflow v0.5.0 在这种情况下仍会开始登录，发出密码后才在 OTP 一步失败（退出码 1），Teleport / JumpServer 会记一次失败的登录；之后的版本才会在开始前以退出码 2 退出（`protected by a master key`）。
+   - `protected ...` 且 `no master key at hand`：Claude 的 Bash 工具没有终端，autoflow 没法提示输入。**不要运行 `autoflow run`**：跑了也登录不了。autoflow v0.5.1 起会在开始前以退出码 2 退出（`protected by a master key`），不发送任何东西；v0.5.0 则会先开始登录，发出密码后才在 OTP 一步失败（退出码 1），Teleport / JumpServer 会记一次失败的登录，所以本机如果还是 v0.5.0 要先升级。
 2. 拿不到密钥时：把 `autoflow run teleport`（或 `autoflow run jms -p host=<别名>`）给用户，让用户在自己的终端里运行，autoflow 会提示输入主密钥（不回显，1 分钟内输入）。用户登录完后再继续后面的工作。
 3. **不要绕过**：不要读钥匙串里的主密钥，不要让用户把密钥贴进对话，不要自己设置 `AUTOFLOW_OTP_KEY`。是否改成免输入（配置 `otp_key` 或 `AUTOFLOW_OTP_KEY_FILE`）由用户决定，细节见 `autoflow` skill 的「OTP 主密钥」一节。
 

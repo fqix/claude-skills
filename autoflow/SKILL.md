@@ -6,7 +6,7 @@ description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.5.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.5.1 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.5.0 移除了后台会话保持（`keep` / `status` / `service` / `notify`），见下面「已移除：会话保持」。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
@@ -67,8 +67,8 @@ autoflow check <flow> --targets <分组> --json
   - `protected by master key <标识>`：已启用。再看第二行：`... provides that key` 表示当前环境拿得到密钥；`no master key at hand` 表示拿不到。
 - **autoflow 取密钥的顺序**：`AUTOFLOW_OTP_KEY`，其次 `AUTOFLOW_OTP_KEY_FILE`（文件权限须 0600）→ 配置里 `otp_key` 指向的 secret（写了才读）→ 在终端上提示输入（不回显，1 分钟没输入就报错）。提示出现在 flow 开始之前。
 - **Claude 的 Bash 工具没有终端**，所以 `otp key status` 显示 `no master key at hand` 时，不要运行用到 OTP 账号的 flow，也不要运行 `autoflow otp code` 等命令。
-  - ❗ v0.5.0 有个 bug：这种情况下 flow 仍会启动，回答完密码提示后才在 OTP 一步失败（退出码 1），服务端会记一次失败的登录。所以必须先看状态，不能靠「跑一下看报不报错」来判断。
-  - v0.5.0 之后的版本会在 flow 开始前以退出码 2 退出，报 `protected by a master key`，不发送任何东西。
+  - v0.5.1 起，这种情况下 autoflow 会在 flow 开始前以退出码 2 退出，报 `protected by a master key`，不发送任何东西。
+  - ❗ v0.5.0 有个 bug（v0.5.1 已修复）：flow 仍会启动，回答完密码提示后才在 OTP 一步失败（退出码 1），服务端会记一次失败的登录。所以先用 `autoflow version` 确认不是 v0.5.0；是的话先升级，不要靠「跑一下看报不报错」来判断。
 - 拿不到密钥时：
   - 把命令给用户，让用户在自己的终端里运行（会提示输入密钥）。
   - **不要绕过**：不要自己去读钥匙串里的主密钥再塞进环境变量，不要让用户把密钥贴进对话，不要改用别的方式取种子。

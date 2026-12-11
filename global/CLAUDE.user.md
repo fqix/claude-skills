@@ -91,4 +91,4 @@
 ## 按需加载的规范
 - `~/.claude/rules/`：按文件路径自动加载（Go、Operator / Controller、VS Code 插件）
 - `~/.claude/skills/`：任务和某个 skill 的描述相符时，开始前先调用；skill 列表和用途以 Claude Code 加载的描述为准，这里不再重复
-- tsh 过期或 JumpServer 需要 MFA 时，先用 `mfa-login` 自动登录；自动登录失败再让我手动处理
+- tsh 过期时先用 `teleport` skill、JumpServer 需要 MFA 时先用 `jumpserver` skill 自动登录；自动登录失败再让我手动处理

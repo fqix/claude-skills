@@ -4,8 +4,9 @@
 
 | Skill | 说明 |
 |---|---|
-| [mfa-login](mfa-login/) | 用 autoflow 管理的 TOTP 自动完成 Teleport（`tsh login`）和 JumpServer SSH 的 MFA 登录，底层调用 autoflow |
-| [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：交互式自动应答、多步编排（依赖图并行、步骤间命名输出、on_fail）、批量执行、ssh ProxyCommand、浏览器登录、OAuth、OTP 账号管理（批量导入、主密钥加密） |
+| [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：自动应答交互式命令、多步编排、批量执行、ssh ProxyCommand、浏览器登录、OTP 账号管理 |
+| [teleport](teleport/) | 自动完成 Teleport（`tsh login`）的 MFA 登录，排查 kubectl 经 Teleport 访问集群的问题；底层调用 autoflow |
+| [jumpserver](jumpserver/) | 自动完成 JumpServer SSH 的 MFA 登录并复用连接；底层调用 autoflow |
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
@@ -17,8 +18,8 @@
 ```bash
 git clone https://github.com/fqix/claude-skills.git ~/github/claude-skills
 mkdir -p ~/.claude/skills
-for s in mfa-login autoflow dbhub ai-infra infra-troubleshoot cloud-shell commit-check; do
-  ln -sfn ~/github/claude-skills/$s ~/.claude/skills/$s
+for d in ~/github/claude-skills/*/; do          # 每个含 SKILL.md 的目录是一个 skill
+  [ -f "$d/SKILL.md" ] && ln -sfn "${d%/}" ~/.claude/skills/"$(basename "$d")"
 done
 ```
 
@@ -47,50 +48,29 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 
 `ai-infra` 和 `infra-troubleshoot` 中「先问我」「遵循全局 CLAUDE.md 的批准规则」等措辞，默认你在 `~/.claude/CLAUDE.md` 里有自己的审批约定。
 
-## commit-check
+## autoflow
 
 ### 依赖
 
-- Python ≥ 3.8（`staged-scan.py` 只用标准库）、git
+- [autoflow](https://github.com/fqix/autoflow)，macOS 或 Linux：
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh
+  ```
+  默认装到 `~/.local/bin`；也可以 `go install github.com/fqix/autoflow/cmd/autoflow@latest`。skill 里的升级命令带了 `--dir ~/go/bin`（我本机的安装位置），装在别处的话改成你的目录，否则会装出第二份。
 
 ### 要点
 
-- `staged-scan.py [--msg "<message>"]`：只读扫描暂存区新增的行和文件，匹配到凭据时只报位置和规则名，不打印内容；有 ❌ 项时退出码为 1
-- 不想进公开仓库的敏感词（公司域名、内部主机名等）写在 `commit-check/patterns.local`，每行一个 Python 正则，该文件已被 `.gitignore` 忽略
-- 「必须调用」和「不加 Co-Authored-By」这两条硬规则仍写在全局 CLAUDE.md 里：skill 按需加载，没触发时规则不能跟着失效
+- skill 按某个 autoflow 版本写（开头注明了版本号），用到标了「vX.Y.Z 起」的特性前会先核对本机版本。
+- 配置放在 `~/.config/autoflow/`，只写秘密的来源、不写值，也不进 Git。
+- OTP 账号启用了主密钥、而当前环境拿不到密钥时，skill 要求 Claude 把命令交给用户在终端里运行，不许绕过（不读钥匙串里的密钥、不让用户把密钥贴进对话）。是否配置免输入（`otp_key`）由用户决定。
 
-## cloud-shell
+## teleport、jumpserver
 
-### 依赖
-
-- 本机安装并登录 [gcloud CLI](https://cloud.google.com/sdk/docs/install)（`gcloud auth login`），首次 `gcloud cloud-shell ssh` 会生成 `~/.ssh/google_compute_engine`
-- Cloud Shell 本身免费，默认每周 50 小时配额
-
-### 要点
-
-- `gcloud cloud-shell ssh --command` 不传递远端退出码（总是 0），非交互执行也不加载 login profile（`go` 不在 PATH）；`cs.sh run` 用标记行回传退出码，并从 login shell 取 PATH
-- 从不传 `--authorize-session`，Cloud Shell 里拿不到本机 gcloud 凭据，也就无法在里面创建 GCP 资源
-- 非交互会话 40 分钟后结束，只有 `$HOME`（5 GB）持久；长任务用 `cs.sh bg` 放进 tmux，并用 `status` / `logs` 跟进
-
-## dbhub
+两个 skill 共用同一份 autoflow 配置和下面的准备步骤。
 
 ### 依赖
 
-- 已注册为 Claude Code MCP server 的 [DBHub](https://github.com/bytebase/dbhub)，使用 TOML 配置（`--config=...`）；skill 中的行为说明按 v2.1.0 源码核实
-- Python ≥ 3.11（`dbhub-info.py` 用标准库 `tomllib`）
-- 可选：macOS 钥匙串（`dbhub-launch.sh` 从中读取密码）
-
-### 要点
-
-- `dbhub-info.py`：只读概览数据源、工具名（`execute_sql_<id>` 等）、只读 / `max_rows`，并提示风险。不输出密码。
-- DBHub v2.1.0 中，`execute_sql` 不写 `readonly = true` 时**默认可写**；没有声明任何 `[[tools]]` 的数据源也会得到可写的 `execute_sql`。建议为每个源显式声明只读工具。
-- 配置支持 `${VAR}` 引用环境变量。`dbhub-launch.sh` 作为 MCP 的启动命令，会从钥匙串（service=`dbhub`，account=变量名）取值注入，这样配置文件里不用再写明文密码。
-
-## mfa-login
-
-### 依赖
-
-- [autoflow](https://github.com/fqix/autoflow)：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh`（装到 `~/.local/bin`；也可以 `go install github.com/fqix/autoflow/cmd/autoflow@latest`）
+- autoflow，安装见上面 [autoflow](#autoflow) 一节
 - macOS（钥匙串）或 Linux（Secret Service，需要 `secret-tool`）：密码和 TOTP 密钥都存在这里
 - `tsh`（Teleport 客户端）
 
@@ -107,7 +87,7 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
    autoflow otp add teleport
    autoflow otp add jumpserver --qr screen
    ```
-   已经在用 cotp 的话，`autoflow otp import-cotp` 可以一次迁移全部账号。
+   账号在 Google Authenticator 里的话，`autoflow otp import --qr <导出二维码>` 可以批量导入；已经在用 cotp 的话，`autoflow otp import-cotp` 可以一次迁移全部账号。
 4. 自检：
    ```bash
    autoflow lint && autoflow secrets check && autoflow check teleport
@@ -119,7 +99,46 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 - **JumpServer**：koko 先做公钥认证，再用 keyboard-interactive 询问 `[OTP Code]: `。autoflow 在 pty 里运行 `ssh -fN` 建立 ControlMaster 主连接并应答 OTP，有效期内后续 ssh 都复用这条连接。`ssh_direct` guard 用 `ssh -G` 解析实际目标，经过 ProxyJump / ProxyCommand 的连接一律拒绝，再加上别名白名单，防止把凭据交给其他主机。
 - 每个提示默认只应答一次，命中失败输出立即中止且不重试，避免反复输错导致锁号。
 
-密码和 TOTP 密钥都放在同一台机器上，也就意味着这台机器上的第二因素只靠系统钥匙串（登录密码）来保护。请自行评估是否可以接受。
+密码和 TOTP 密钥都放在同一台机器上，也就意味着这台机器上的第二因素只靠系统钥匙串（登录密码）来保护；钥匙串里的条目还能被以你身份运行的任何进程静默读取。autoflow v0.5.0 起可以用主密钥加密 OTP 账号（`autoflow otp key migrate`），之后每次使用都要提供密钥；如果再用 `otp_key` 把密钥也放进钥匙串来免输入，保护就基本回到原来的水平。请自行评估是否可以接受。
+
+## dbhub
+
+### 依赖
+
+- 已注册为 Claude Code MCP server 的 [DBHub](https://github.com/bytebase/dbhub)，使用 TOML 配置（`--config=...`）；skill 中的行为说明按 v2.1.0 源码核实
+- Python ≥ 3.11（`dbhub-info.py` 用标准库 `tomllib`）
+- 可选：macOS 钥匙串（`dbhub-launch.sh` 从中读取密码）
+
+### 要点
+
+- `dbhub-info.py`：只读概览数据源、工具名（`execute_sql_<id>` 等）、只读 / `max_rows`，并提示风险。不输出密码。
+- DBHub v2.1.0 中，`execute_sql` 不写 `readonly = true` 时**默认可写**；没有声明任何 `[[tools]]` 的数据源也会得到可写的 `execute_sql`。建议为每个源显式声明只读工具。
+- 配置支持 `${VAR}` 引用环境变量。`dbhub-launch.sh` 作为 MCP 的启动命令，会从钥匙串（service=`dbhub`，account=变量名）取值注入，这样配置文件里不用再写明文密码。
+
+## cloud-shell
+
+### 依赖
+
+- 本机安装并登录 [gcloud CLI](https://cloud.google.com/sdk/docs/install)（`gcloud auth login`），首次 `gcloud cloud-shell ssh` 会生成 `~/.ssh/google_compute_engine`
+- Cloud Shell 本身免费，默认每周 50 小时配额
+
+### 要点
+
+- `gcloud cloud-shell ssh --command` 不传递远端退出码（总是 0），非交互执行也不加载 login profile（`go` 不在 PATH）；`cs.sh run` 用标记行回传退出码，并从 login shell 取 PATH
+- 从不传 `--authorize-session`，Cloud Shell 里拿不到本机 gcloud 凭据，也就无法在里面创建 GCP 资源
+- 非交互会话 40 分钟后结束，只有 `$HOME`（5 GB）持久；长任务用 `cs.sh bg` 放进 tmux，并用 `status` / `logs` 跟进
+
+## commit-check
+
+### 依赖
+
+- Python ≥ 3.8（`staged-scan.py` 只用标准库）、git
+
+### 要点
+
+- `staged-scan.py [--msg "<message>"]`：只读扫描暂存区新增的行和文件，匹配到凭据时只报位置和规则名，不打印内容；有 ❌ 项时退出码为 1
+- 不想进公开仓库的敏感词（公司域名、内部主机名等）写在 `commit-check/patterns.local`，每行一个 Python 正则，该文件已被 `.gitignore` 忽略
+- 「必须调用」和「不加 Co-Authored-By」这两条硬规则仍写在全局 CLAUDE.md 里：skill 按需加载，没触发时规则不能跟着失效
 
 ## License
 

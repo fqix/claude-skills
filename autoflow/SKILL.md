@@ -1,12 +1,12 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，步骤间命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、管理 TOTP 账号（autoflow otp：添加、批量导入 Google Authenticator 导出码、用主密钥加密存放）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，步骤间命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、管理 TOTP 账号（autoflow otp：添加、批量导入 Google Authenticator 导出码、用主密钥加密存放）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要在容器或 CI 里运行、构建 autoflow 镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
 ---
 
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.5.1 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.5.2 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.5.0 移除了后台会话保持（`keep` / `status` / `service` / `notify`），见下面「已移除：会话保持」。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
@@ -138,6 +138,28 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 - OAuth：对接自己的 IdP（Keycloak / Dex 等）的设备授权和客户端凭据，模板见 `examples/oauth.yaml`。token 存在 `~/.cache/autoflow/oauth/<名字>.json`（0600，含 access / refresh token，按密码对待，不要 cat 到对话里），check 输出 `expires_in`，`autoflow check` 会显示到期时间。换 IdP 时按页面实际字段改选择器。
 - 不用于 Google、GitHub 等公共登录：它们会拦截自动化浏览器，也不要尝试伪装或绕过人机验证。这些场景用 token（`examples/github.yaml`、`examples/google-cloud.yaml`）。
 
+## 容器镜像（v0.5.2 起）
+
+- 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
+- 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh` 和 CA 证书；入口是 `autoflow`，以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
+  ```bash
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.5.2 run <flow>
+  ```
+- 容器里和本机不一样的地方，写 flow 时要按这个来：
+  - 密钥库（gnome-keyring）只在 v0.5.2 之后的镜像里有，目前只有 `:main` 带；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
+    - 给了密钥库密码才启动：`-e AUTOFLOW_KEYRING_PASSWORD`（不带值，传宿主机上已有的变量），或 `AUTOFLOW_KEYRING_PASSWORD_FILE` 指向挂进去的文件。启动后 `keychain`、`otp` 来源、`autoflow otp` 和 OTP 主密钥的用法与 Linux 桌面一致。
+    - 密钥库在 `/home/autoflow/.local/share/keyrings`：挂一个卷才能保留，例如 `-v autoflow-keyring:/home/autoflow/.local/share/keyrings`；不挂卷时容器退出就没了。
+    - 这个密码是卷里内容的唯一保护，按秘密对待：不写进命令行、compose 文件或镜像，Claude 也不要替用户设定或读取它。
+    - 密码不对时入口脚本以退出码 2 退出，报 `the keyring did not unlock`。
+    - 不给密码就没有密钥库：秘密用 `env` 或 `command` 来源，TOTP 验证码用 `totp` 来源、种子来自前两者之一。
+  - 没带 Chromium 和二维码识别工具（`zbarimg`）：browser step 和 `--qr` 用不了；容器里添加 OTP 账号用 `docker run -it ... otp add <名字>`，由用户在自己的终端里输入种子。
+  - 含 `handoff` 的 flow 要 `docker run -it`，由用户在自己的终端里运行。
+  - 挂载进去的配置和其他文件要让 uid 10001 读得到，否则报 `permission denied`。
+  - 长时间运行的容器加 `--init`：autoflow 作为 1 号进程不回收孤儿进程。
+- 秘密的值不要写在命令行里（`-e VAR=值` 会进 shell 历史）：用不带值的 `-e VAR` 传递宿主机上已有的变量，或者用编排系统的 secret 注入（Kubernetes secret、CI 的 secret 变量）。
+- 自己构建用仓库根目录的 `Dockerfile`：`docker build -t autoflow --build-arg VERSION=$(git describe --tags --always) .`。构建环境访问不了 `proxy.golang.org` 时加 `--build-arg GOPROXY=direct` 或一个镜像代理地址；Google Cloud Shell 上的 `docker build` 就属于这种情况（实测）。
+- 按用户的全局规则，Docker 的构建和试运行放到 Google Cloud Shell 里做（见 `cloud-shell` skill），不在本机跑；也不要手动往任何仓库推镜像。镜像的发布由 autoflow 仓库的 `Image` 工作流完成：推送到 main 发布 `:main`，推送 `v*` tag 发布带版本号的标签和 `:latest`。
+
 ## 新增或修改 flow
 
 1. 先说明方案：
@@ -187,4 +209,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 | `no master key was entered within 1m0s` / `did not provide the master key within 1m0s` | 终端提示或 `otp_key` 的密钥源 1 分钟内没有结果。让用户重新运行并及时输入 / 确认 |
 | `autoflow keep was removed ...`，或 lint 报 `keep: autoflow keep was removed` | v0.5.0 起没有后台会话保持，见「已移除：会话保持」 |
 | `flag provided but not defined: -state` | `--state` 已改为 `--state-dir <目录>` |
+| 容器里报 `permission denied`，读不了 `/config` | 镜像以 uid 10001 运行，挂载的配置只有属主可读。放宽文件权限，不要改成以 root 运行来绕过 |
+| 容器里 `keychain` / `otp` 来源报 `Cannot autolaunch D-Bus without X11 $DISPLAY`，或找不到 `secret-tool` | 密钥库没启动：容器没拿到密钥库密码（`AUTOFLOW_KEYRING_PASSWORD` / `_FILE`），或镜像是没有密钥库的 `:v0.5.2`。让用户提供密码，或改用 `env` / `command` / `totp` 来源，见「容器镜像」 |
+| 容器启动即退出码 2，报 `autoflow-entrypoint: the keyring did not unlock` | 密钥库密码和卷里已有的密钥库对不上。让用户核对密码；不要删卷重建来绕过，那会丢掉里面的全部秘密 |
 | lint 报 `cannot read an id with '-'` | 模板里写不了 `.steps.cluster-a`；要在模板里读输出的步骤，id 不要带 `-`（`send_reg: cluster-a.key` 不受影响） |

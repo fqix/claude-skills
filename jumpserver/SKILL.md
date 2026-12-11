@@ -59,7 +59,7 @@ autoflow v0.5.0 起，OTP 账号可以用主密钥加密存放。启用后，`au
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `autoflow` 报 `the OTP accounts are protected by a master key` | 账号已用主密钥加密，当前环境拿不到密钥。退出码 2 时登录没有开始，也没有消耗 OTP；如果报错出现在 flow 的某一步里（v0.5.0，退出码 1），算一次失败的登录，**不要重试**。两种情况都按「OTP 主密钥」让用户在自己的终端运行，不要绕过 |
+| `autoflow` 报 `... protected by a master key`（v0.6.0 起全文是 `the OTP accounts and passwords are protected by a master key`） | 账号已用主密钥加密，当前环境拿不到密钥。退出码 2 时登录没有开始，也没有消耗 OTP；如果报错出现在 flow 的某一步里（v0.5.0，退出码 1），算一次失败的登录，**不要重试**。两种情况都按「OTP 主密钥」让用户在自己的终端运行，不要绕过 |
 | 退出码 2，报 `the OTP master key does not match the stored accounts` | 提供的主密钥不是这批账号的那一把。让用户核对密码管理器里的密钥，`autoflow otp key status` 可以看密钥标识 |
 | `autoflow` 退出码 3（提示重复）或 4（命中 fail） | OTP 不对，被要求重输或被拒绝。**不要重试**，否则可能锁号。先 `autoflow secrets check`，再比对本机时间（macOS：`sntp -t 3 time.apple.com` 看偏差；Linux：`timedatectl` 看 `System clock synchronized`），然后让用户用 `autoflow otp code jumpserver` 和手机上的验证码核对；不一致就按上面「OTP 账号」一节重新添加 |
 | 退出码 124（超时） | 看 echo 出来的最后一个提示，是否有 flow 没覆盖的新提示 |

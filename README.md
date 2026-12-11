@@ -4,7 +4,7 @@
 
 | Skill | 说明 |
 |---|---|
-| [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：自动应答交互式命令、多步编排、批量执行、ssh ProxyCommand、浏览器登录、OTP 账号管理 |
+| [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：自动应答交互式命令、多步编排、批量执行、ssh ProxyCommand、浏览器登录、OTP 账号和密码管理 |
 | [teleport](teleport/) | 自动完成 Teleport（`tsh login`）的 MFA 登录，排查 kubectl 经 Teleport 访问集群的问题；底层调用 autoflow |
 | [jumpserver](jumpserver/) | 自动完成 JumpServer SSH 的 MFA 登录并复用连接；底层调用 autoflow |
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |

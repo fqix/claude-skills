@@ -1,16 +1,21 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，步骤间命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、管理 TOTP 账号（autoflow otp：添加、批量导入 Google Authenticator 导出码、用主密钥加密存放）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要在容器或 CI 里运行、构建 autoflow 镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，步骤间命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、管理 TOTP 账号（autoflow otp：添加、批量导入 Google Authenticator 导出码、用主密钥加密存放）、管理密码（autoflow pass，含导出 / 导入）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要保存 / 导出 / 导入密码、在 flow 里用保存的用户名密码（autoflow pass）、要在容器或 CI 里运行、构建 autoflow 镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
 ---
 
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.5.3 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.6.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- v0.6.0 把命令行换成了 cobra，写命令时注意（旧版本不受影响）：
+  - 长选项必须两个横线（`--dry-run`）；`-c`、`-p`、`-v` 是 `--config`、`--param`、`--verbose` 的短写。
+  - 选项按命令归属：给了命令不用的选项会报 `unknown flag`（以前会被忽略），选项写在子命令之后（`autoflow otp list --json`）。
+  - 每个命令和子命令都有 `--help`，不确定某个命令接受哪些选项时先看它，不要凭记忆写。
+  - 补全脚本改由 cobra 生成（`autoflow completion bash|zsh|fish|powershell`）；存成文件的旧脚本要重新生成。
 - v0.5.0 移除了后台会话保持（`keep` / `status` / `service` / `notify`），见下面「已移除：会话保持」。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
-- 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
+- 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、`autoflow pass` 密码、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
 - 完整字段见仓库 README 和 `examples/autoflow.example.yaml`。
 
 ## 执行已有 flow
@@ -60,7 +65,7 @@ autoflow check <flow> --targets <分组> --json
 
 ## OTP 主密钥（v0.5.0 起）
 
-默认每个账号以明文 `otpauth://` 链接存在密钥库里，任何以用户身份运行的进程都能静默读出来。启用主密钥后密钥库里只有密文，所有 `otp` 命令和用到 OTP 账号的 flow 都要拿到主密钥。
+默认每个账号以明文 `otpauth://` 链接存在密钥库里，任何以用户身份运行的进程都能静默读出来。启用主密钥后密钥库里只有密文，所有 `otp` 命令和用到 OTP 账号的 flow 都要拿到主密钥。v0.6.0 起，`autoflow pass` 保存的密码也由这把主密钥加密（见「密码」），所以 `pass` 命令和用到 `pass` 来源的 flow 同样需要它。
 
 - **先看状态**：`autoflow otp key status`（只读，不需要密钥）。
   - `not protected by a master key`：没启用，行为和以前一样，下面的内容都不适用。
@@ -75,9 +80,52 @@ autoflow check <flow> --targets <分组> --json
   - 是否在配置里加 `otp_key`、或设置 `AUTOFLOW_OTP_KEY_FILE`，由用户决定：这两种做法都会让本机上的进程不经确认就能拿到验证码，属于降低保护的持久化配置，要先说明影响、等用户批准。
 - **主密钥本身不经过对话**：
   - `autoflow otp key new` 会把新密钥打到 stdout。Claude 不要运行它，让用户自己在终端运行并存进密码管理器。
-  - `otp key migrate`（启用保护并加密全部账号，可先 `--dry-run`）和 `otp key rotate`（换密钥）会改写密钥库、且要输入密钥：给用户完整命令，由用户在终端执行。迁移后没有恢复成明文的命令，密钥丢了所有账号都要重新绑定，执行前要提醒。
+  - `otp key migrate`（启用保护并加密全部账号，可先 `--dry-run`）和 `otp key rotate`（换密钥）会改写密钥库、且要输入密钥：给用户完整命令，由用户在终端执行。迁移后没有恢复成明文的命令，密钥丢了所有账号都要重新绑定、所有保存的密码也读不出来，执行前要提醒。v0.6.0 起这两个命令和 `otp key status` 都覆盖密码条目。
   - 用户要把密钥放进系统密钥库时，给出命令让用户自己执行，不带值、由工具提示输入：macOS `security add-generic-password -s autoflow -a AUTOFLOW_OTP_KEY -w`（加 `-T ""` 后每次读取都要用户确认），Linux `secret-tool store --label 'autoflow OTP master key' service autoflow account AUTOFLOW_OTP_KEY`。再在配置里写 `secrets: {otp-master: {keychain: {service: autoflow, account: AUTOFLOW_OTP_KEY}}}` 和 `otp_key: otp-master`；也可以用 `command: "pass show ..."` 接密码管理器。
 - 有了主密钥后，flow 里的写法不变（仍是 `secrets: {x: {otp: {name: <名字>}}}`）。
+
+## 密码（autoflow pass，v0.6.0 起）
+
+autoflow 可以自己保管密码：存在系统密钥库 service `autoflow-pass` 里，和 OTP 账号共用主密钥。同名的密码和 OTP 账号视为同一个登录。
+
+- **密码只以密文存放**。没启用主密钥的密钥库不接受密码，报 `passwords are only stored encrypted with a master key`：让用户自己在终端执行 `autoflow otp key new` 和 `autoflow otp key migrate`（见「OTP 主密钥」），不要替用户做。
+- 只读操作可以直接做：`autoflow pass list`（名字、用户名、网址、是否存了密码 / OTP，不显示秘密）。密钥库已保护而当前环境拿不到主密钥时它也会以退出码 2 结束，这时不要绕过。
+- **会把密码打到 stdout 的命令，Claude 不要运行**，把命令给用户，让用户在自己的终端里执行：
+  - `autoflow pass show <名字>`
+  - `autoflow pass gen <名字>`（生成随机密码，保存后在 stdout 显示一次）
+  - `autoflow pass export --plain`（明文导出全部密码和 OTP 种子）
+- 密码不要出现在对话或命令行参数里。`pass add` 只从不回显的终端（输两次）或管道读取：让用户自己运行 `autoflow pass add <名字> --user <用户名> [--url <网址>]`，不要由 Claude 用 `echo ... |` 喂进去。
+- 下面这些会改动密钥库或写文件，先给用户看完整命令、等用户批准：
+  - `pass edit <名字> --user / --url`（只改用户名和网址，密码不变；空值表示清除）
+  - `pass rm <名字> --yes`（不可恢复；同名 OTP 账号不受影响，要删用 `otp rm`）
+  - `pass export [名字...] --out <文件>`：默认导出密文，只有同一把主密钥能导入；文件权限 0600，已存在时要 `--force`
+  - `pass import <文件|->`：先跑 `--dry-run` 给用户看会导入什么；已有条目保持不动，`--force` 才覆盖
+- 导出文件同时包含密码和 OTP 账号。密文导出的文件可以当备份，但没有主密钥就没用；明文导出的文件按密码本身对待，用完就删，不要 cat 到对话里。
+- 密码必须是单行的 UTF-8 文本，最长 1024 字节。
+
+在 flow 里使用：
+
+```yaml
+secrets:
+  tp_pw:  {pass: {name: teleport}}
+  tp_otp: {otp:  {name: teleport}}
+flows:
+  teleport:
+    steps:
+      - interact:
+          run: [tsh, login, "--user={{.pass.teleport.user}}"]
+          answers:
+            - {expect: 'Enter password', send: tp_pw}
+            - {expect: 'Enter an OTP code', send: tp_otp}
+```
+
+- 模板用 `{{.pass.<名字>.user}}` / `{{.pass.<名字>.url}}` 读条目的用户名和网址；名字里有 `.` 或 `-` 时写 `{{(index .pass "my-login").user}}`。
+  - 名字必须直接写出来，不能用参数或变量算出来（lint 会报 `index .pass needs the entry name as a quoted string`）。
+  - 密码不是字段，只能通过 `send` 发送。
+  - 读用户名和网址不需要主密钥，所以 `--dry-run` 能显示它们。
+  - flow 需要执行时，会在第一个 step 之前查好用到的条目：条目不存在以退出码 2 结束，报 `no such password entry is stored`，什么都不会执行。check 已满足而被跳过的 flow 不会去查。
+  - ❗ 条目存在但没填某个字段（例如没有网址却读 `.url`）不在这个预检里：要到渲染该模板的那一步才失败（退出码 1，报 `map has no entry for key`），前面的步骤已经执行过。写 flow 时先用 `autoflow pass list` 确认用到的字段都有值，或先跑 `--dry-run`（它同样会渲染并报出来）。
+- 模板见 autoflow 仓库的 `examples/pass.yaml` 和 `examples/skopeo.yaml`（两个私有镜像仓库的登录和镜像同步）。
 
 ## 已移除：会话保持（keep）
 
@@ -143,11 +191,11 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
 - 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库（v0.5.3 起）；入口是 `autoflow`（v0.5.3 起是先处理密钥库再启动 autoflow 的入口脚本，用法不变），以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.5.3 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.6.0 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
   - 密钥库（gnome-keyring）v0.5.3 起才有；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
-    - 给了密钥库密码才启动：`-e AUTOFLOW_KEYRING_PASSWORD`（不带值，传宿主机上已有的变量），或 `AUTOFLOW_KEYRING_PASSWORD_FILE` 指向挂进去的文件。启动后 `keychain`、`otp` 来源、`autoflow otp` 和 OTP 主密钥的用法与 Linux 桌面一致。
+    - 给了密钥库密码才启动：`-e AUTOFLOW_KEYRING_PASSWORD`（不带值，传宿主机上已有的变量），或 `AUTOFLOW_KEYRING_PASSWORD_FILE` 指向挂进去的文件。启动后 `keychain`、`otp`、`pass` 来源、`autoflow otp` / `autoflow pass` 和 OTP 主密钥的用法与 Linux 桌面一致。
     - 密钥库在 `/home/autoflow/.local/share/keyrings`：挂一个卷才能保留，例如 `-v autoflow-keyring:/home/autoflow/.local/share/keyrings`；不挂卷时容器退出就没了。
     - 这个密码是卷里内容的唯一保护，按秘密对待：不写进命令行、compose 文件或镜像，Claude 也不要替用户设定或读取它。
     - 密码不对时入口脚本以退出码 2 退出，报 `the keyring did not unlock`。
@@ -180,7 +228,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
    2. `autoflow secrets check <新 secret>`：只显示长度，不显示值。
    3. `autoflow run <flow> --dry-run`
    4. 真实执行一次：会消耗 OTP 或产生副作用的，先告诉用户。
-5. 新增的 secret 需要写入值时：OTP 账号让用户自己在终端运行 `autoflow otp add <名字>`（见上面「OTP 账号」）；其他秘密让用户自己执行写入命令（macOS：`security add-generic-password -s <service> -a <account> -w`，不带值会提示输入；Linux：`secret-tool store --label <名称> service <service> account <account>`，会提示输入），不要在对话里传递秘密。
+5. 新增的 secret 需要写入值时：OTP 账号让用户自己在终端运行 `autoflow otp add <名字>`（见上面「OTP 账号」）；密码在 v0.6.0 起优先用 `autoflow pass add <名字> --user <用户名>`（见「密码」），同样由用户自己运行；放在系统密钥库里的其他秘密让用户自己执行写入命令（macOS：`security add-generic-password -s <service> -a <account> -w`，不带值会提示输入；Linux：`secret-tool store --label <名称> service <service> account <account>`，会提示输入），不要在对话里传递秘密。
 
 ## 退出码
 
@@ -188,7 +236,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 |---|---|---|
 | 0 | 成功，或 check 已满足 | — |
 | 1 | step 失败、check 执行后仍不满足、命令非 0 退出 | 看 `❌` 行和上面的输出 |
-| 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在、OTP 主密钥拿不到或不匹配、命令已移除） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过；主密钥相关的见「OTP 主密钥」 |
+| 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在、未知命令或选项、OTP 主密钥拿不到或不匹配、模板引用的密码条目不存在、命令已移除） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过；主密钥相关的见「OTP 主密钥」 |
 | 3 | 同一提示超过 `max` 次 | 多半是密码或 OTP 错了，被要求重输。**不要重试**，先查秘密来源和时间同步，再告诉用户 |
 | 4 | 命中 `fail` 规则 | 同上，不要重试 |
 | 124 | 超时 | 网络或提示正则没匹配上（可以用 `--dry-run` 看实际要匹配的正则，对照 echo 出来的真实提示） |
@@ -204,11 +252,18 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 | 输出里出现 `******` | 正常现象：已发送的秘密（包括终端回显）都会被屏蔽 |
 | `declared outputs not written to $AUTOFLOW_OUTPUT: x` | 命令没写出声明的键：检查是不是写到了 stdout（要 `>> "$AUTOFLOW_OUTPUT"`），或命令提前退出。只在部分情况下才有的值不要声明，或者总是写一个空值 `x=` |
 | lint 报 `uses step "x", which has not run yet` / `which it does not need` | 引用了后面才执行的步骤，或依赖图里没 `needs` 它。调整顺序或补上 `needs`，不要删掉引用绕过 |
-| `the OTP accounts are protected by a master key` | 账号已用主密钥加密，而当前环境拿不到密钥（Claude 的 Bash 没有终端可以提示）。让用户在自己的终端运行同一条命令；不要绕过，见「OTP 主密钥」。如果这条报错出现在 flow 的某一步里（v0.5.0，退出码 1），说明登录已经开始过：**不要重试**，并告诉用户这算一次失败的登录尝试 |
+| `the OTP accounts and passwords are protected by a master key`（v0.5.x 是 `the OTP accounts are protected ...`） | 账号和密码已用主密钥加密，而当前环境拿不到密钥（Claude 的 Bash 没有终端可以提示）。让用户在自己的终端运行同一条命令；不要绕过，见「OTP 主密钥」。如果这条报错出现在 flow 的某一步里（v0.5.0，退出码 1），说明登录已经开始过：**不要重试**，并告诉用户这算一次失败的登录尝试 |
 | `the OTP master key does not match the stored accounts` | 给的密钥不是这批账号的那一把（消息里会说它来自环境变量、`otp_key` 还是终端）。让用户核对密码管理器里的密钥；`autoflow otp key status` 可以看两边的密钥标识 |
 | `no master key was entered within 1m0s` / `did not provide the master key within 1m0s` | 终端提示或 `otp_key` 的密钥源 1 分钟内没有结果。让用户重新运行并及时输入 / 确认 |
 | `autoflow keep was removed ...`，或 lint 报 `keep: autoflow keep was removed` | v0.5.0 起没有后台会话保持，见「已移除：会话保持」 |
-| `flag provided but not defined: -state` | `--state` 已改为 `--state-dir <目录>` |
+| `unknown flag: --state`（v0.5.x 是 `flag provided but not defined: -state`） | `--state` 已改为 `--state-dir <目录>` |
+| `unknown shorthand flag: 'd' in -dry-run` 之类 | v0.6.0 起长选项要写两个横线：`--dry-run` |
+| `unknown flag: --xxx (see autoflow <命令> --help)` | v0.6.0 起选项按命令归属：这个命令不接受该选项，或选项写在了子命令前面。看 `autoflow <命令> --help` |
+| `unknown command "x" for "autoflow otp"` | 子命令拼错了；`autoflow otp --help` / `autoflow pass --help` 列出全部子命令 |
+| `passwords are only stored encrypted with a master key` | 密钥库还没启用主密钥，不能保存密码。让用户执行 `otp key new` 和 `otp key migrate`，见「密码」 |
+| `template reads .pass.x, but no such password entry is stored` | 模板引用的条目不存在或名字写错：`autoflow pass list` 核对；缺的话让用户自己 `pass add` |
+| 某一步报 `map has no entry for key "url"`（或 `"user"`） | 条目存在，但模板读的字段没填。让用户 `autoflow pass edit <名字> --url ...` 补上，或改模板；这一步之前的步骤已经执行过，重跑前先确认 |
+| `the export cannot be used: it is encrypted with master key ...` | 导出文件是用另一把主密钥加密的，或当前没有密钥。让用户用导出时的那把密钥导入，或改用明文导出再导入 |
 | 容器里报 `permission denied`，读不了 `/config` | 镜像以 uid 10001 运行，挂载的配置只有属主可读。放宽文件权限，不要改成以 root 运行来绕过 |
 | 容器里 `keychain` / `otp` 来源报 `Cannot autolaunch D-Bus without X11 $DISPLAY`，或找不到 `secret-tool` | 密钥库没启动：容器没拿到密钥库密码（`AUTOFLOW_KEYRING_PASSWORD` / `_FILE`），或镜像是没有密钥库的 `:v0.5.2`。让用户提供密码，或改用 `env` / `command` / `totp` 来源，见「容器镜像」 |
 | 容器启动即退出码 2，报 `autoflow-entrypoint: the keyring did not unlock` | 密钥库密码和卷里已有的密钥库对不上。让用户核对密码；不要删卷重建来绕过，那会丢掉里面的全部秘密 |

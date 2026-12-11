@@ -6,7 +6,7 @@ description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.5.2 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.5.3 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.5.0 移除了后台会话保持（`keep` / `status` / `service` / `notify`），见下面「已移除：会话保持」。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
@@ -141,12 +141,12 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 ## 容器镜像（v0.5.2 起）
 
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
-- 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh` 和 CA 证书；入口是 `autoflow`，以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
+- 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库（v0.5.3 起）；入口是 `autoflow`（v0.5.3 起是先处理密钥库再启动 autoflow 的入口脚本，用法不变），以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.5.2 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.5.3 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
-  - 密钥库（gnome-keyring）只在 v0.5.2 之后的镜像里有，目前只有 `:main` 带；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
+  - 密钥库（gnome-keyring）v0.5.3 起才有；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
     - 给了密钥库密码才启动：`-e AUTOFLOW_KEYRING_PASSWORD`（不带值，传宿主机上已有的变量），或 `AUTOFLOW_KEYRING_PASSWORD_FILE` 指向挂进去的文件。启动后 `keychain`、`otp` 来源、`autoflow otp` 和 OTP 主密钥的用法与 Linux 桌面一致。
     - 密钥库在 `/home/autoflow/.local/share/keyrings`：挂一个卷才能保留，例如 `-v autoflow-keyring:/home/autoflow/.local/share/keyrings`；不挂卷时容器退出就没了。
     - 这个密码是卷里内容的唯一保护，按秘密对待：不写进命令行、compose 文件或镜像，Claude 也不要替用户设定或读取它。

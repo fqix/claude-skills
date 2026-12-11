@@ -11,6 +11,7 @@
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
 | [cloud-shell](cloud-shell/) | 把 Docker 构建 / 运行、装包试验等测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
+| [container-image](container-image/) | 容器镜像：用 skopeo 不拉取就查看（tag、digest、平台、大小）、在仓库之间复制和同步（多架构、保持 digest）、导出离线包、登录私有仓库，docker buildx 构建，导入 kind / containerd，排查拉不到镜像 |
 | [commit-check](commit-check/) | git commit 前的检查流程：测试、`/code-review`、暂存区扫描（凭据、内网地址、调试代码、大文件、生成文件同步）、review 结论、Conventional Commits 且不加署名 |
 
 ## 安装
@@ -127,6 +128,19 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 - `gcloud cloud-shell ssh --command` 不传递远端退出码（总是 0），非交互执行也不加载 login profile（`go` 不在 PATH）；`cs.sh run` 用标记行回传退出码，并从 login shell 取 PATH
 - 从不传 `--authorize-session`，Cloud Shell 里拿不到本机 gcloud 凭据，也就无法在里面创建 GCP 资源
 - 非交互会话 40 分钟后结束，只有 `$HOME`（5 GB）持久；长任务用 `cs.sh bg` 放进 tmux，并用 `status` / `logs` 跟进
+
+## container-image
+
+### 依赖
+
+- [skopeo](https://github.com/containers/skopeo)（`brew install skopeo`）和 `jq`：查看、复制、同步、导出镜像都靠它，不需要 docker 守护进程
+- 可选：`kind`（把镜像装进本地集群）；docker 的构建和试运行按 `cloud-shell` skill 放到 Cloud Shell
+
+### 要点
+
+- 在 macOS 上 skopeo 默认按本机平台 `darwin/arm64` 找镜像，多数镜像没有：查看时加 `--override-os linux --override-arch <架构>`，复制时加 `--all`
+- 判断「是不是同一个镜像」比 digest，不比 tag：`skopeo inspect --raw … | skopeo manifest-digest /dev/stdin` 与平台无关
+- 写镜像仓库（复制、同步、推送、删除）和改远程节点都要先批准；仓库密码不进命令行参数，用 `skopeo login` 或 autoflow 的 flow
 
 ## commit-check
 

@@ -77,7 +77,49 @@ ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
 
 ### 初始化
 
-1. 写 autoflow 配置：从 autoflow 仓库的 `examples/autoflow.example.yaml` 复制 `teleport`、`jms` 两个 flow 到 `~/.config/autoflow/10-mfa.yaml`，按本机环境修改 proxy、用户名、ssh 别名。这个文件只写秘密的来源，不写值，也不进 Git。
+1. 写 autoflow 配置：把下面的内容存为 `~/.config/autoflow/10-mfa.yaml`，按本机环境修改 proxy、用户名、ssh 别名。这个文件只写秘密的来源，不写值，也不进 Git。
+   ```yaml
+   version: 1
+
+   vars:
+     tsh_proxy: teleport.example.com:443
+     tsh_user: alice
+
+   inventory:
+     jms-all: [jms-dev, jms-test]          # ~/.ssh/config 里的 JumpServer 别名
+
+   secrets:
+     teleport_pw:  {keychain: {service: teleport}}
+     teleport_otp: {otp: {name: teleport}}
+     jms_otp:      {otp: {name: jumpserver}}
+
+   flows:
+     teleport:
+       desc: Teleport tsh login (password + OTP)
+       check: {run: "tsh status", ok: 'Valid until', not_ok: 'EXPIRED', expires: 'Valid until:\s+(.+?) \['}
+       steps:
+         - interact:
+             run: [tsh, login, --mfa-mode=otp, "--proxy={{.vars.tsh_proxy}}", "--user={{.vars.tsh_user}}"]
+             answers:
+               - {expect: 'Enter password for Teleport user', send: teleport_pw}
+               - {expect: 'Enter an OTP code from a device', send: teleport_otp}
+             fail: ['(?i)invalid|access denied|locked']
+           timeout: 90s
+
+     jms:
+       desc: JumpServer ControlMaster connection (later ssh calls reuse it without MFA)
+       params:
+         host: {desc: ssh alias, allow_from: jms-all, default: jms-dev}
+       guards: [{ssh_direct: "{{.params.host}}"}]
+       check: {run: [ssh, -O, check, "{{.params.host}}"]}
+       steps:
+         - interact:
+             run: [ssh, -fN, -o, ControlMaster=auto, -o, ControlPersist=12h, "{{.params.host}}"]
+             answers:
+               - {expect: '\[[^\]]*Code\]:\s*$', send: jms_otp}
+             fail: ['Permission denied', 'continue connecting \(yes', 'Select MFA Option']
+           timeout: 60s
+   ```
 2. 把 Teleport 密码存进系统密钥库。两条命令都会提示输入，避免密码留在 shell 历史里：
    ```bash
    security add-generic-password -s teleport -a <teleport 用户名> -w            # macOS

@@ -16,7 +16,7 @@ autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.co
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
 - 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、`autoflow pass` 密码、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
-- 完整字段见仓库 README 和 `examples/autoflow.example.yaml`。
+- 完整字段见仓库 README 的「Configuration reference」一节，按场景写好的示例在 `examples/`（`examples/README.md` 有清单）。
 
 ## 执行已有 flow
 
@@ -128,7 +128,7 @@ flows:
   - ❗ v0.6.0 没有字段预检：要到渲染该模板的那一步才失败（退出码 1，报 `map has no entry for key`），前面的步骤已经执行过。所以先 `autoflow version` 确认不是 v0.6.0；是的话先用 `autoflow pass list` 确认用到的字段都有值，或先跑 `--dry-run`。
   - 字段只有 `user` 和 `url`。v0.6.1 起写别的字段（包括 `.password`）lint 直接报 `a password entry has the fields user and url`。
   - 允许为空的字段用 `{{index .pass.<名字> "url"}}` 读取（名字里有 `.` 或 `-` 时写 `{{index (index .pass "my-login") "url"}}`）：没填时得到空字符串，不触发预检。只在确实可以为空时用，不要用它绕过预检。
-- 模板见 autoflow 仓库的 `examples/pass.yaml` 和 `examples/skopeo.yaml`（两个私有镜像仓库的登录和镜像同步）。
+- 模板见 autoflow 仓库的 `examples/skopeo.yaml`（两个私有镜像仓库的登录和镜像同步）。
 
 ## 已移除：会话保持（keep）
 
@@ -180,13 +180,13 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 
 ## 浏览器登录（browser step）
 
-- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。模板见 autoflow 仓库的 `examples/web-login.yaml`。
+- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。写法见 autoflow 仓库 README 的「Browser logins」一节，里面有一段完整的 Grafana 登录配置。`examples/authentication-test.yaml` 有 7 个对着公开练习站 Authentication Test 可以直接运行的例子（分页登录、慢响应、动态字段名、下拉框、TOTP 加会话复用），里面的密码和种子是对方公布的测试值，只作演示，真实的秘密仍然用密钥库来源。
 - 会话保存在 `~/.local/state/autoflow/browser/<state>.json`（0600，含 cookie，按密码对待）；配 `check.browser` 后只有会话失效才重新登录。同一个 flow 用于多个主机时，`state` 写成模板（如 `web-{{.params.host}}`），每个主机一份会话，否则会互相覆盖。
 - 首次使用要 `autoflow browser install`：会下载 Playwright 驱动和 Chromium（约 800 MB，Linux 实测：浏览器 681 MB + 驱动 135 MB，放在用户缓存目录）。这是下载操作，先告诉用户大小和位置，等批准；`autoflow browser status` 只读检查。
 - 写选择器前先只读看页面：可以用 Claude 的浏览器工具打开登录页，读出表单字段的 `name` / `id` / `autocomplete`，不要猜。调试时可临时加 `headed: true` 让用户看到窗口。
 - Go 正则（RE2）不支持 `(?!...)` 之类的环视，`wait_url` / `expect_url` 用白名单写法，例如 `'^https://grafana\.example\.com/(?:$|d/)'`；`autoflow lint` 会报出不支持的写法。
 - 不写 `state` 时每次用全新的浏览器、不保存会话。适合每次都必须看到登录页的场景（如 OAuth 设备授权批准）。
-- OAuth：对接自己的 IdP（Keycloak / Dex 等）的设备授权和客户端凭据，模板见 `examples/oauth.yaml`。token 存在 `~/.cache/autoflow/oauth/<名字>.json`（0600，含 access / refresh token，按密码对待，不要 cat 到对话里），check 输出 `expires_in`，`autoflow check` 会显示到期时间。换 IdP 时按页面实际字段改选择器。
+- OAuth：对接自己的 IdP（Keycloak / Dex 等）的设备授权和客户端凭据。示例目录里不再有 OAuth 的示例，v0.6.1 及更早的标签下有 `examples/oauth.yaml`（Keycloak 版），可以从那里取。按它的约定，token 存在 `~/.cache/autoflow/oauth/<名字>.json`（0600，含 access / refresh token，按密码对待，不要 cat 到对话里），check 输出 `expires_in`，`autoflow check` 会显示到期时间。换 IdP 时按页面实际字段改选择器。
 - 不用于 Google、GitHub 等公共登录：它们会拦截自动化浏览器，也不要尝试伪装或绕过人机验证。这些场景用 token（`examples/github.yaml`、`examples/google-cloud.yaml`）。
 
 ## 容器镜像（v0.5.2 起）

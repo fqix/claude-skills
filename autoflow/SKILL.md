@@ -6,7 +6,7 @@ description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.6.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.6.1 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.6.0 把命令行换成了 cobra，写命令时注意（旧版本不受影响）：
   - 长选项必须两个横线（`--dry-run`）；`-c`、`-p`、`-v` 是 `--config`、`--param`、`--verbose` 的短写。
   - 选项按命令归属：给了命令不用的选项会报 `unknown flag`（以前会被忽略），选项写在子命令之后（`autoflow otp list --json`）。
@@ -124,7 +124,10 @@ flows:
   - 密码不是字段，只能通过 `send` 发送。
   - 读用户名和网址不需要主密钥，所以 `--dry-run` 能显示它们。
   - flow 需要执行时，会在第一个 step 之前查好用到的条目：条目不存在以退出码 2 结束，报 `no such password entry is stored`，什么都不会执行。check 已满足而被跳过的 flow 不会去查。
-  - ❗ 条目存在但没填某个字段（例如没有网址却读 `.url`）不在这个预检里：要到渲染该模板的那一步才失败（退出码 1，报 `map has no entry for key`），前面的步骤已经执行过。写 flow 时先用 `autoflow pass list` 确认用到的字段都有值，或先跑 `--dry-run`（它同样会渲染并报出来）。
+  - 条目存在但没填模板要读的字段（例如没有网址却读 `.url`）：v0.6.1 起同样在第一个 step 之前以退出码 2 结束，报 `the entry has no url (set it with autoflow pass edit <名字> --url <value>)`。这个预检按 flow 进行：前面已经通过 `ensure` 执行过的 flow 不受影响。
+  - ❗ v0.6.0 没有字段预检：要到渲染该模板的那一步才失败（退出码 1，报 `map has no entry for key`），前面的步骤已经执行过。所以先 `autoflow version` 确认不是 v0.6.0；是的话先用 `autoflow pass list` 确认用到的字段都有值，或先跑 `--dry-run`。
+  - 字段只有 `user` 和 `url`。v0.6.1 起写别的字段（包括 `.password`）lint 直接报 `a password entry has the fields user and url`。
+  - 允许为空的字段用 `{{index .pass.<名字> "url"}}` 读取（名字里有 `.` 或 `-` 时写 `{{index (index .pass "my-login") "url"}}`）：没填时得到空字符串，不触发预检。只在确实可以为空时用，不要用它绕过预检。
 - 模板见 autoflow 仓库的 `examples/pass.yaml` 和 `examples/skopeo.yaml`（两个私有镜像仓库的登录和镜像同步）。
 
 ## 已移除：会话保持（keep）
@@ -191,7 +194,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
 - 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库（v0.5.3 起）；入口是 `autoflow`（v0.5.3 起是先处理密钥库再启动 autoflow 的入口脚本，用法不变），以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.6.0 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.6.1 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
   - 密钥库（gnome-keyring）v0.5.3 起才有；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
@@ -262,7 +265,9 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 | `unknown command "x" for "autoflow otp"` | 子命令拼错了；`autoflow otp --help` / `autoflow pass --help` 列出全部子命令 |
 | `passwords are only stored encrypted with a master key` | 密钥库还没启用主密钥，不能保存密码。让用户执行 `otp key new` 和 `otp key migrate`，见「密码」 |
 | `template reads .pass.x, but no such password entry is stored` | 模板引用的条目不存在或名字写错：`autoflow pass list` 核对；缺的话让用户自己 `pass add` |
-| 某一步报 `map has no entry for key "url"`（或 `"user"`） | 条目存在，但模板读的字段没填。让用户 `autoflow pass edit <名字> --url ...` 补上，或改模板；这一步之前的步骤已经执行过，重跑前先确认 |
+| `template reads .pass.x.url, but the entry has no url`（v0.6.1 起，退出码 2） | 条目存在，但模板读的字段没填；flow 的 step 都还没执行。让用户按报错里给的 `autoflow pass edit <名字> --url <value>` 补上，或改模板 |
+| 某一步报 `map has no entry for key "url"`（或 `"user"`，v0.6.0） | 同上，但 v0.6.0 没有预检：这一步之前的步骤已经执行过，重跑前先确认；建议升级到 v0.6.1 |
+| lint 报 `a password entry has the fields user and url, not "x"`（v0.6.1 起） | 模板读了不存在的字段。密码不是字段，只能用 `send`；其余只有 `user` 和 `url` |
 | `the export cannot be used: it is encrypted with master key ...` | 导出文件是用另一把主密钥加密的，或当前没有密钥。让用户用导出时的那把密钥导入，或改用明文导出再导入 |
 | 容器里报 `permission denied`，读不了 `/config` | 镜像以 uid 10001 运行，挂载的配置只有属主可读。放宽文件权限，不要改成以 root 运行来绕过 |
 | 容器里 `keychain` / `otp` 来源报 `Cannot autolaunch D-Bus without X11 $DISPLAY`，或找不到 `secret-tool` | 密钥库没启动：容器没拿到密钥库密码（`AUTOFLOW_KEYRING_PASSWORD` / `_FILE`），或镜像是没有密钥库的 `:v0.5.2`。让用户提供密码，或改用 `env` / `command` / `totp` 来源，见「容器镜像」 |

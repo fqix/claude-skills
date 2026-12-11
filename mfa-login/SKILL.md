@@ -9,7 +9,7 @@ description: 用 autoflow otp 管理的 TOTP 自动完成 Teleport（tsh login�
 - `teleport`：`tsh login --mfa-mode=otp`，自动回答密码和 OTP。
 - `jms`：`ssh -fN` 建立 ControlMaster 主连接，自动回答 `[OTP Code]:`。之后到同一别名的 ssh 都复用这条连接，不再问 MFA。
 
-秘密都不经过对话：Teleport 密码存在钥匙串 service `teleport`；TOTP 密钥由 `autoflow otp` 存在钥匙串 service `autoflow-otp` 里，账号名是 `teleport` 和 `jumpserver`，对应配置里的 `{otp: {name: ...}}`。autoflow 只在应答那一刻才取值，然后写进 pty，输出里会屏蔽成 `******`。执行时不要 echo、也不要打印这些值。autoflow 本身的用法和新增 flow 的写法见 `autoflow` skill。
+秘密都不经过对话：Teleport 密码存在钥匙串 service `teleport`；TOTP 密钥由 `autoflow otp` 存在钥匙串 service `autoflow-otp` 里，账号名是 `teleport` 和 `jumpserver`，对应配置里的 `{otp: {name: ...}}`；启用了 OTP 主密钥时存的是密文（见下面「OTP 主密钥」）。autoflow 只在应答那一刻才取值，然后写进 pty，输出里会屏蔽成 `******`。执行时不要 echo、也不要打印这些值。autoflow 本身的用法和新增 flow 的写法见 `autoflow` skill。
 
 ## 流程
 
@@ -18,9 +18,9 @@ description: 用 autoflow otp 管理的 TOTP 自动完成 Teleport（tsh login�
    autoflow check teleport
    autoflow check jms -p host=<别名>     # 不带 -p 时用默认别名
    ```
-   已满足就直接告诉用户，不要重复登录：重复登录会在 Teleport 审计日志里多一条记录，也会多消耗一次 OTP。
+   已满足就直接告诉用户，不要重复登录：重复登录会在 Teleport 审计日志里多一条记录，也会多消耗一次 OTP。`teleport` 的 check 配了 `expires`，输出里会带到期时间，汇报时引用。
    - 用户说「kubectl 连不上」，但 teleport 已满足：问题不在 MFA，而在 kubeconfig 选到了哪个集群。按下面「kubectl 经 Teleport」一节排查，不要重新登录。
-2. **登录**：
+2. **登录**（需要登录时，先按下面「OTP 主密钥」确认拿得到密钥）：
    ```bash
    autoflow run teleport
    autoflow run jms -p host=<别名>
@@ -32,12 +32,20 @@ description: 用 autoflow otp 管理的 TOTP 自动完成 Teleport（tsh login�
    - 说明结果和有效期，引用 autoflow 输出里的 `✅ check passed` 或 `✅ ... is satisfied` 行。
    - Teleport 还可以引用 `tsh status` 的 `Valid until`；JumpServer 可以引用 `ssh -O check <别名>` 的 `Master running`。
 
-## 后台保持登录
+## OTP 主密钥
 
-想让 Teleport 或 JumpServer 的登录自动续期，不用每次手动登录，可以用 autoflow 的 keep（见 `autoflow` skill 的「会话保持」一节）。
-- 先用 `autoflow status` 看是否已经在运行。
-- 新增 keep 条目或安装后台服务（`autoflow service install`），要先征得用户同意。
-- Teleport 的 profile 还有效时，`tsh login` 不会重新认证（不问密码和 OTP），到期时间也不变，所以提前续期无效。keep 条目只配 `interval`（例如 `{flow: teleport, interval: 5m}`），会话过期、check 失败后再登录，最长中断约一个 `interval`。
+autoflow v0.5.0 起，OTP 账号可以用主密钥加密存放。启用后，`autoflow run teleport` / `autoflow run jms` 要先拿到主密钥才会开始登录。
+
+1. 需要登录时先看 `autoflow otp key status`（只读，不需要密钥）：
+   - `not protected by a master key`：没启用，直接登录。
+   - `protected ...` 且 `... provides that key`：当前环境拿得到密钥（来自环境变量或配置里的 `otp_key`），直接登录。
+   - `protected ...` 且 `no master key at hand`：Claude 的 Bash 工具没有终端，autoflow 没法提示输入。**不要运行 `autoflow run`**：autoflow v0.5.0 在这种情况下仍会开始登录，发出密码后才在 OTP 一步失败（退出码 1），Teleport / JumpServer 会记一次失败的登录；之后的版本才会在开始前以退出码 2 退出（`protected by a master key`）。
+2. 拿不到密钥时：把 `autoflow run teleport`（或 `autoflow run jms -p host=<别名>`）给用户，让用户在自己的终端里运行，autoflow 会提示输入主密钥（不回显，1 分钟内输入）。用户登录完后再继续后面的工作。
+3. **不要绕过**：不要读钥匙串里的主密钥，不要让用户把密钥贴进对话，不要自己设置 `AUTOFLOW_OTP_KEY`。是否改成免输入（配置 `otp_key` 或 `AUTOFLOW_OTP_KEY_FILE`）由用户决定，细节见 `autoflow` skill 的「OTP 主密钥」一节。
+
+## 没有后台保持登录
+
+autoflow v0.5.0 移除了 `keep` / `status` / `service`，不再有后台自动续期：会话过期后，按上面的流程 `check` → `run` 重新登录即可。不要为此另找后台方案。配置里如果还留着 `keep:` 或 `notify:` 段，lint 会报错并指出来，见 `autoflow` skill 的「已移除：会话保持」。
 
 ## kubectl 经 Teleport
 
@@ -63,7 +71,7 @@ description: 用 autoflow otp 管理的 TOTP 自动完成 Teleport（tsh login�
 
 账号名要和配置里 `{otp: {name: ...}}` 一致：Teleport 是 `teleport`，JumpServer 是 `jumpserver`。
 
-- 只读操作可以直接做：`autoflow otp list`（只显示 issuer、位数等参数，不显示密钥）、`autoflow secrets check teleport_otp jms_otp`（只显示长度）。
+- 只读操作可以直接做：`autoflow otp list`（只显示 issuer、位数等参数，不显示密钥）、`autoflow secrets check teleport_otp jms_otp`（只显示长度）。启用了主密钥而当前环境拿不到密钥时，这两条也会以退出码 2 失败，按「OTP 主密钥」处理；`autoflow otp key status` 始终可用。
 - `autoflow otp code <名字>` 会把当前验证码打到 stdout。只在用户要求核对时使用，不要贴进对话；核对时让用户自己看手机，或者只比较是否一致。
 - 添加或更换账号会改写钥匙串，先把完整命令给用户、等批准：
   - 密钥不能经过对话。让用户在自己的终端运行 `autoflow otp add <名字>`，按提示粘贴 `otpauth://` 链接或 Base32 密钥，输入不回显。Claude 的 Bash 工具没有终端，读不了这个提示。
@@ -80,6 +88,8 @@ description: 用 autoflow otp 管理的 TOTP 自动完成 Teleport（tsh login�
 
 | 现象 | 原因 / 处理 |
 |---|---|
+| `autoflow` 报 `the OTP accounts are protected by a master key` | 账号已用主密钥加密，当前环境拿不到密钥。退出码 2 时登录没有开始，也没有消耗 OTP；如果报错出现在 flow 的某一步里（v0.5.0，退出码 1），密码已经发出过，算一次失败的登录，**不要重试**。两种情况都按「OTP 主密钥」让用户在自己的终端运行，不要绕过 |
+| 退出码 2，报 `the OTP master key does not match the stored accounts` | 提供的主密钥不是这批账号的那一把。让用户核对密码管理器里的密钥，`autoflow otp key status` 可以看密钥标识 |
 | `autoflow` 退出码 3（提示重复）或 4（命中 fail） | 密码或 OTP 不对，被要求重输或被拒绝。**不要重试**，否则可能锁号。先 `autoflow secrets check`，再比对本机时间（macOS：`sntp -t 3 time.apple.com` 看偏差；Linux：`timedatectl` 看 `System clock synchronized`），然后让用户用 `autoflow otp code <名字>` 和手机上的验证码核对；不一致就按上面「OTP 账号」一节重新添加 |
 | 退出码 124（超时） | Teleport：用 `curl -s https://<proxy>/webapi/ping` 检查 proxy 是否可达，不要用 `--insecure` 绕过证书校验。JumpServer：看 echo 出来的最后一个提示，是否有 flow 没覆盖的新提示 |
 | `jms` 命中 fail `continue connecting` | 首次连接要确认 host key。让用户自己手动 ssh 一次，核对指纹后确认；不要自动回答 yes |

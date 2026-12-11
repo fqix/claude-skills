@@ -1,12 +1,13 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，步骤间命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、常驻后台保持登录会话（keep / status / service，macOS 用 launchd、Linux 用 systemd）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要让登录会话自动续期或查看 keep 状态、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，步骤间命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、管理 TOTP 账号（autoflow otp：添加、批量导入 Google Authenticator 导出码、用主密钥加密存放）。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。MFA 登录（Teleport / JumpServer）优先用 mfa-login skill，它内部也调用 autoflow。
 ---
 
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.5.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- v0.5.0 移除了后台会话保持（`keep` / `status` / `service` / `notify`），见下面「已移除：会话保持」。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
 - 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
@@ -15,7 +16,7 @@ autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.co
 ## 执行已有 flow
 
 1. `autoflow list` 查看有哪些 flow 和参数。
-2. `autoflow check <flow> [-p k=v]`：已满足（例如已经登录）就不要再执行。重复执行会多消耗 OTP，审计日志里也会多一条记录。
+2. `autoflow check <flow> [-p k=v]`：已满足（例如已经登录）就不要再执行。重复执行会多消耗 OTP，审计日志里也会多一条记录。check 配了 `expires` / `expires_in` 时，输出里会带到期时间（`expires 12-11 22:30 (1h30m left)`，v0.5.0 起），汇报时一并引用。
 3. `autoflow run <flow> [-p k=v]`。只想看计划时加 `--dry-run`：它会跑 guard 和 check（都是只读），但不取秘密、不执行 step；依赖图 flow 会先打印图，register 和输出用 `‹…›` 占位值显示。
 4. 汇报时引用输出里的进度行（`✅ 1/2 › …`）和 check 结果作为依据。
 
@@ -40,11 +41,16 @@ autoflow check <flow> --targets <分组> --json
 ## OTP 账号（autoflow otp）
 
 - autoflow 可以自己管理 TOTP 账号：存在系统密钥库 service `autoflow-otp` 里（macOS 钥匙串 / Linux Secret Service），在 flow 里用 `secrets: {x: {otp: {name: <名字>}}}` 引用。
-- 只读操作可以直接做：`autoflow otp list`（只显示参数）、`autoflow otp code <名字>`。
+- 只读操作可以直接做：`autoflow otp list`（只显示参数）、`autoflow otp key status`（是否启用了主密钥，见下文）。
+- `autoflow otp code <名字>` 和 `autoflow otp list --codes` 会把验证码打到 stdout，也就进了对话：只在用户要求时使用，不要主动取。
 - 下面这些会改动密钥库，要先给用户看完整命令、等用户批准：
   - `otp add`
   - `otp rm --yes`
-  - `otp import-cotp`（先跑 `--dry-run` 给用户看会导入哪些账号）
+  - `otp import --qr <图片>`（v0.5.0 起）、`otp import-cotp`：先跑 `--dry-run` 给用户看会导入哪些账号、叫什么名字
+- 批量导入（`otp import --qr`，v0.5.0 起）：把图片里的账号全部导入，支持 Google Authenticator 的导出二维码（转移账号 → 导出账号，`otpauth-migration://`）和普通 `otpauth://` 二维码。
+  - 账号按签发方命名（`github`）；同批签发方重复或名字被占用时用「签发方-账号」。已存在的同一账号沿用原名并提示已存在，加 `--force` 才覆盖，重复导入是安全的。
+  - 账号多时 Google Authenticator 会拆成多个二维码，输出里会提示 `export code 1 of 3`，逐个导入。HOTP 和 MD5 会跳过并提示。
+  - `otp add <名字> --qr` 也接受只含一个账号的导出码。
 - 密钥不要出现在对话或命令行参数里。`otp add` 只从这几个地方读取：不回显的终端、管道、`--qr` 图片。
   - `--qr` 可以是图片路径、`clipboard`（剪贴板图片）或 `screen`（让用户拖选屏幕区域）。
   - macOS 用自带的 CoreImage 识别，不用装工具；Linux 需要 `zbarimg`，剪贴板还要 `wl-paste` 或 `xclip`，截屏还要 `grim`+`slurp` / `gnome-screenshot` 等。缺什么报错里会写明。
@@ -52,19 +58,36 @@ autoflow check <flow> --targets <分组> --json
   - 用户把 otpauth 链接贴到对话里时：提醒这算一次暴露，建议用户自己在终端运行 `autoflow otp add <名字>` 再粘贴。
 - `otp add` 之后会显示当前验证码，让用户和手机上的核对一致。
 
-## 会话保持（keep）
+## OTP 主密钥（v0.5.0 起）
 
-- 看状态：`autoflow status`。它会显示 keep 是否在运行，以及每个条目的到期时间、上次续期时间和下次检查时间，汇报时引用这张表。
-- 立即检查一轮：`autoflow keep --once`。只会处理配置里 `keep:` 列出的条目，需要续期时会真实登录、消耗 OTP。
-- 有条目显示 🛑 disabled 时，先读 `status` 里的原因：
-  - 凭据错误（退出码 3 / 4）：先排查密码 / OTP 来源。
-  - 「续期后到期时间没有延长」：说明这个系统在会话仍有效时不会真正重新登录（例如 Teleport 的 `tsh login`）。去掉这个条目的 `renew_before`，只配 `interval`，让 keep 在会话过期后再登录。
-  - 处理完后执行 `autoflow keep --reset`。不要为了消掉停用状态而反复 reset：停用就是为了防止锁号。
-- 下面这些操作属于持久化配置，要先给用户看完整命令和影响，等用户批准后再执行：
-  - 新增 `keep:` 条目（等于让这台机器在后台自动完成第二因素）。
-  - `autoflow service install`（`launchd install` 是它的别名）。
-  - `launchctl bootstrap` / `bootout`，`systemctl --user enable --now` / `disable`，`loginctl enable-linger`。
-- 给 flow 的 check 配 `expires`（到期时间）或 `expires_in`（剩余时长）正则，keep 才能在到期前提前续期；否则只会在 check 失败后续期。
+默认每个账号以明文 `otpauth://` 链接存在密钥库里，任何以用户身份运行的进程都能静默读出来。启用主密钥后密钥库里只有密文，所有 `otp` 命令和用到 OTP 账号的 flow 都要拿到主密钥。
+
+- **先看状态**：`autoflow otp key status`（只读，不需要密钥）。
+  - `not protected by a master key`：没启用，行为和以前一样，下面的内容都不适用。
+  - `protected by master key <标识>`：已启用。再看第二行：`... provides that key` 表示当前环境拿得到密钥；`no master key at hand` 表示拿不到。
+- **autoflow 取密钥的顺序**：`AUTOFLOW_OTP_KEY`，其次 `AUTOFLOW_OTP_KEY_FILE`（文件权限须 0600）→ 配置里 `otp_key` 指向的 secret（写了才读）→ 在终端上提示输入（不回显，1 分钟没输入就报错）。提示出现在 flow 开始之前。
+- **Claude 的 Bash 工具没有终端**，所以 `otp key status` 显示 `no master key at hand` 时，不要运行用到 OTP 账号的 flow，也不要运行 `autoflow otp code` 等命令。
+  - ❗ v0.5.0 有个 bug：这种情况下 flow 仍会启动，回答完密码提示后才在 OTP 一步失败（退出码 1），服务端会记一次失败的登录。所以必须先看状态，不能靠「跑一下看报不报错」来判断。
+  - v0.5.0 之后的版本会在 flow 开始前以退出码 2 退出，报 `protected by a master key`，不发送任何东西。
+- 拿不到密钥时：
+  - 把命令给用户，让用户在自己的终端里运行（会提示输入密钥）。
+  - **不要绕过**：不要自己去读钥匙串里的主密钥再塞进环境变量，不要让用户把密钥贴进对话，不要改用别的方式取种子。
+  - 是否在配置里加 `otp_key`、或设置 `AUTOFLOW_OTP_KEY_FILE`，由用户决定：这两种做法都会让本机上的进程不经确认就能拿到验证码，属于降低保护的持久化配置，要先说明影响、等用户批准。
+- **主密钥本身不经过对话**：
+  - `autoflow otp key new` 会把新密钥打到 stdout。Claude 不要运行它，让用户自己在终端运行并存进密码管理器。
+  - `otp key migrate`（启用保护并加密全部账号，可先 `--dry-run`）和 `otp key rotate`（换密钥）会改写密钥库、且要输入密钥：给用户完整命令，由用户在终端执行。迁移后没有恢复成明文的命令，密钥丢了所有账号都要重新绑定，执行前要提醒。
+  - 用户要把密钥放进系统密钥库时，给出命令让用户自己执行，不带值、由工具提示输入：macOS `security add-generic-password -s autoflow -a AUTOFLOW_OTP_KEY -w`（加 `-T ""` 后每次读取都要用户确认），Linux `secret-tool store --label 'autoflow OTP master key' service autoflow account AUTOFLOW_OTP_KEY`。再在配置里写 `secrets: {otp-master: {keychain: {service: autoflow, account: AUTOFLOW_OTP_KEY}}}` 和 `otp_key: otp-master`；也可以用 `command: "pass show ..."` 接密码管理器。
+- 有了主密钥后，flow 里的写法不变（仍是 `secrets: {x: {otp: {name: <名字>}}}`）。
+
+## 已移除：会话保持（keep）
+
+v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）和配置里的 `keep:` / `notify:`。会话改为按需续期：`autoflow run` 发现 check 不通过时登录，ssh 经过 `autoflow proxy` 时登录。
+
+- 运行这些命令会报 `autoflow keep was removed ...`（退出码 2）：不要找替代的后台方案，按需执行 `check` / `run` 即可。
+- 配置里还留着 `keep:` 或 `notify:` 段时，lint 会点名报错，所有命令都会停下。删掉这两段即可；这是用户的配置文件，先给用户看要删的内容。
+- 以前装过后台服务的机器要卸载（改动用户的服务配置，先问用户）：macOS `launchctl bootout gui/$(id -u)/io.github.fqix.autoflow.keep` 后删除 `~/Library/LaunchAgents/io.github.fqix.autoflow.keep.plist`；Linux `systemctl --user disable --now autoflow-keep.service` 后删除 `~/.config/systemd/user/autoflow-keep.service`。
+- `--state <文件>` 改成了 `--state-dir <目录>`（默认 `~/.local/state/autoflow`）；`~/.ssh/config` 的 `ProxyCommand` 里如果带了 `--state`，要一起改。
+- flow 的 check 里的 `expires` / `expires_in` 仍然有效，现在用于让 `autoflow check` 显示到期时间。
 
 ## 编排进阶（依赖图 / 步骤间传值 / 失败分支 / on_fail / sensitive / handoff）
 
@@ -91,7 +114,7 @@ autoflow check <flow> --targets <分组> --json
 - **handoff**：interact 加 `handoff: true`，自动应答完（命中 `success`，或每条应答都用过）后把终端交还给用户。
   - 典型用法：自动过 OTP 后进入远程 shell。
   - 只能由用户在交互式终端里运行。Claude 的 Bash 工具没有终端，会报「handoff 需要在交互式终端里运行」：这时把命令给用户自己执行，不要尝试绕过。
-  - 含 handoff 的 flow 不能批量执行，也不能放进 keep。
+  - 含 handoff 的 flow 不能批量执行。
 
 ## ssh ProxyCommand（autoflow proxy）
 
@@ -101,17 +124,18 @@ autoflow check <flow> --targets <分组> --json
 - 建议在堡垒机的 Host 段加 `ControlMaster auto` / `ControlPath` / `ControlPersist 10m`，后续连接复用登录，不再消耗 OTP。
 - 调试：`autoflow proxy <flow> -p target=x:22 --dry-run` 看计划；`ssh -o ProxyCommand='autoflow proxy <flow> -v -p target=%h:%p' <host>` 在 stderr 看实时日志。不加 `-v` 时只有失败才输出。
 - 修改 `~/.ssh/config` 属于本地 SSH 配置变更：先把要加的 Host 段完整给用户看，等用户批准后再写入。
-- 并发连接会按 flow 逐个登录；跨进程 OTP 账本（keep 状态文件旁的 `otp-ledger.json`）保证不会重复发送同一个验证码，第二个连接可能要等下一个验证码周期（最多约 30 秒）。
+- 并发连接会按 flow 逐个登录；跨进程 OTP 账本（状态目录 `~/.local/state/autoflow` 里的 `otp-ledger.json`，目录可用 `--state-dir` 指定）保证不会重复发送同一个验证码，第二个连接可能要等下一个验证码周期（最多约 30 秒）。
+- OTP 账号启用了主密钥时，proxy 会在登录前取密钥；ssh 是从终端启动的话会在终端上提示输入。没有终端的场合（VS Code Remote-SSH）需要用户配置 `AUTOFLOW_OTP_KEY_FILE` 或 `otp_key`，见上面「OTP 主密钥」。
 
 ## 浏览器登录（browser step）
 
 - 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。模板见 autoflow 仓库的 `examples/web-login.yaml`。
-- 会话保存在 `~/.local/state/autoflow/browser/<state>.json`（0600，含 cookie，按密码对待）；配 `check.browser` 后只有会话失效才重新登录，也能放进 keep。同一个 flow 用于多个主机时，`state` 写成模板（如 `web-{{.params.host}}`），每个主机一份会话，否则会互相覆盖。
+- 会话保存在 `~/.local/state/autoflow/browser/<state>.json`（0600，含 cookie，按密码对待）；配 `check.browser` 后只有会话失效才重新登录。同一个 flow 用于多个主机时，`state` 写成模板（如 `web-{{.params.host}}`），每个主机一份会话，否则会互相覆盖。
 - 首次使用要 `autoflow browser install`：会下载 Playwright 驱动和 Chromium（约 800 MB，Linux 实测：浏览器 681 MB + 驱动 135 MB，放在用户缓存目录）。这是下载操作，先告诉用户大小和位置，等批准；`autoflow browser status` 只读检查。
 - 写选择器前先只读看页面：可以用 Claude 的浏览器工具打开登录页，读出表单字段的 `name` / `id` / `autocomplete`，不要猜。调试时可临时加 `headed: true` 让用户看到窗口。
 - Go 正则（RE2）不支持 `(?!...)` 之类的环视，`wait_url` / `expect_url` 用白名单写法，例如 `'^https://grafana\.example\.com/(?:$|d/)'`；`autoflow lint` 会报出不支持的写法。
 - 不写 `state` 时每次用全新的浏览器、不保存会话。适合每次都必须看到登录页的场景（如 OAuth 设备授权批准）。
-- OAuth：对接自己的 IdP（Keycloak / Dex 等）的设备授权和客户端凭据，模板见 `examples/oauth.yaml`。token 存在 `~/.cache/autoflow/oauth/<名字>.json`（0600，含 access / refresh token，按密码对待，不要 cat 到对话里），check 输出 `expires_in`，keep 可以提前续期。换 IdP 时按页面实际字段改选择器。
+- OAuth：对接自己的 IdP（Keycloak / Dex 等）的设备授权和客户端凭据，模板见 `examples/oauth.yaml`。token 存在 `~/.cache/autoflow/oauth/<名字>.json`（0600，含 access / refresh token，按密码对待，不要 cat 到对话里），check 输出 `expires_in`，`autoflow check` 会显示到期时间。换 IdP 时按页面实际字段改选择器。
 - 不用于 Google、GitHub 等公共登录：它们会拦截自动化浏览器，也不要尝试伪装或绕过人机验证。这些场景用 token（`examples/github.yaml`、`examples/google-cloud.yaml`）。
 
 ## 新增或修改 flow
@@ -142,7 +166,7 @@ autoflow check <flow> --targets <分组> --json
 |---|---|---|
 | 0 | 成功，或 check 已满足 | — |
 | 1 | step 失败、check 执行后仍不满足、命令非 0 退出 | 看 `❌` 行和上面的输出 |
-| 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过 |
+| 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在、OTP 主密钥拿不到或不匹配、命令已移除） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过；主密钥相关的见「OTP 主密钥」 |
 | 3 | 同一提示超过 `max` 次 | 多半是密码或 OTP 错了，被要求重输。**不要重试**，先查秘密来源和时间同步，再告诉用户 |
 | 4 | 命中 `fail` 规则 | 同上，不要重试 |
 | 124 | 超时 | 网络或提示正则没匹配上（可以用 `--dry-run` 看实际要匹配的正则，对照 echo 出来的真实提示） |
@@ -158,4 +182,9 @@ autoflow check <flow> --targets <分组> --json
 | 输出里出现 `******` | 正常现象：已发送的秘密（包括终端回显）都会被屏蔽 |
 | `declared outputs not written to $AUTOFLOW_OUTPUT: x` | 命令没写出声明的键：检查是不是写到了 stdout（要 `>> "$AUTOFLOW_OUTPUT"`），或命令提前退出。只在部分情况下才有的值不要声明，或者总是写一个空值 `x=` |
 | lint 报 `uses step "x", which has not run yet` / `which it does not need` | 引用了后面才执行的步骤，或依赖图里没 `needs` 它。调整顺序或补上 `needs`，不要删掉引用绕过 |
+| `the OTP accounts are protected by a master key` | 账号已用主密钥加密，而当前环境拿不到密钥（Claude 的 Bash 没有终端可以提示）。让用户在自己的终端运行同一条命令；不要绕过，见「OTP 主密钥」。如果这条报错出现在 flow 的某一步里（v0.5.0，退出码 1），说明登录已经开始过：**不要重试**，并告诉用户这算一次失败的登录尝试 |
+| `the OTP master key does not match the stored accounts` | 给的密钥不是这批账号的那一把（消息里会说它来自环境变量、`otp_key` 还是终端）。让用户核对密码管理器里的密钥；`autoflow otp key status` 可以看两边的密钥标识 |
+| `no master key was entered within 1m0s` / `did not provide the master key within 1m0s` | 终端提示或 `otp_key` 的密钥源 1 分钟内没有结果。让用户重新运行并及时输入 / 确认 |
+| `autoflow keep was removed ...`，或 lint 报 `keep: autoflow keep was removed` | v0.5.0 起没有后台会话保持，见「已移除：会话保持」 |
+| `flag provided but not defined: -state` | `--state` 已改为 `--state-dir <目录>` |
 | lint 报 `cannot read an id with '-'` | 模板里写不了 `.steps.cluster-a`；要在模板里读输出的步骤，id 不要带 `-`（`send_reg: cluster-a.key` 不受影响） |

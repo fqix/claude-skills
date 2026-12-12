@@ -180,7 +180,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 
 ## 浏览器登录（browser step）
 
-- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。写法见 autoflow 仓库 README 的「Browser logins」一节，里面有一段完整的 Grafana 登录配置。`examples/authentication-test.yaml` 有 7 个对着公开练习站 Authentication Test 可以直接运行的例子（分页登录、慢响应、动态字段名、下拉框、TOTP 加会话复用），里面的密码和种子是对方公布的测试值，只作演示，真实的秘密仍然用密钥库来源。
+- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。v0.6.1 之后（目前只在 main 分支，先 `autoflow lint` 确认本机版本认得）还有 `select`（按 `value` 或 `label` 选下拉框选项）、`read`（把元素文字读成一个名字，同一步骤里用 `fill` 的 `from` 填回，声明成 `outputs` / `sensitive_outputs` 后传给后面的步骤；读到的值不进日志）、`frame`（进入 iframe，`frame: ''` 回到页面）、`window`（`new` 切到刚打开的新窗口，`main` 切回）。写法见 autoflow 仓库 README 的「Browser logins」一节，里面有一段完整的 Grafana 登录配置。`examples/authentication-test.yaml` 有 10 个对着公开练习站 Authentication Test 可以直接运行的例子（分页登录、慢响应、动态字段名、下拉框、页面上的验证码、iframe、新窗口、TOTP 加会话复用），里面的密码和种子是对方公布的测试值，只作演示，真实的秘密仍然用密钥库来源。
 - 会话保存在 `~/.local/state/autoflow/browser/<state>.json`（0600，含 cookie，按密码对待）；配 `check.browser` 后只有会话失效才重新登录。同一个 flow 用于多个主机时，`state` 写成模板（如 `web-{{.params.host}}`），每个主机一份会话，否则会互相覆盖。
 - 首次使用要 `autoflow browser install`：会下载 Playwright 驱动和 Chromium（约 800 MB，Linux 实测：浏览器 681 MB + 驱动 135 MB，放在用户缓存目录）。这是下载操作，先告诉用户大小和位置，等批准；`autoflow browser status` 只读检查。
 - 写选择器前先只读看页面：可以用 Claude 的浏览器工具打开登录页，读出表单字段的 `name` / `id` / `autocomplete`，不要猜。调试时可临时加 `headed: true` 让用户看到窗口。

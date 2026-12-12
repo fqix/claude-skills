@@ -1,12 +1,12 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，步骤间命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，失败清理 on_fail，敏感输出 sensitive）、对一组主机或集群批量并发执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器自动登录自己运维的 Web 系统并保存会话（browser step）、对接自己的 IdP 获取 OAuth token（设备授权 / 客户端凭据）、管理 TOTP 账号（autoflow otp：添加、批量导入 Google Authenticator 导出码、用主密钥加密存放）、管理密码（autoflow pass，含导出 / 导入）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把某个登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）自动获取或续期 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要保存 / 导出 / 导入密码、在 flow 里用保存的用户名密码（autoflow pass）、要在容器或 CI 里运行、构建 autoflow 镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，on_fail，sensitive）、对一组主机或集群批量执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器登录自己运维的 Web 系统并保存会话（browser step）、从自己的 IdP 获取 OAuth token、管理 TOTP 账号和密码（autoflow otp / pass：批量导入、主密钥加密、导出导入、存储文件 AUTOFLOW_STORE_FILE）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）获取 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要保存 / 导出 / 导入密码或在 flow 里用保存的用户名密码、要在容器或 CI 里运行或构建 autoflow 镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
 ---
 
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.6.1 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.7.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.6.0 把命令行换成了 cobra，写命令时注意（旧版本不受影响）：
   - 长选项必须两个横线（`--dry-run`）；`-c`、`-p`、`-v` 是 `--config`、`--param`、`--verbose` 的短写。
   - 选项按命令归属：给了命令不用的选项会报 `unknown flag`（以前会被忽略），选项写在子命令之后（`autoflow otp list --json`）。
@@ -163,7 +163,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
   - 用 `register` 加 `sensitive: true` 保存，再用 interact 的 `send_reg` 发给提示。
   - lint 会拒绝模板里引用敏感 register 的 `.out`；执行时输出显示「sensitive：输出已隐藏」。
 - **handoff**：interact 加 `handoff: true`，自动应答完（命中 `success`，或每条应答都用过）后把终端交还给用户。
-  - v0.6.1 之后（目前只在 main 分支）：配了 `success` 的 interact 可以不写 `answers`，用来「启动程序、等某个提示出现、交还终端」，例如 `claude auth login`（模板见 `examples/claude-code.yaml`）。
+  - v0.7.0 起：配了 `success` 的 interact 可以不写 `answers`，用来「启动程序、等某个提示出现、交还终端」，例如 `claude auth login`（模板见 `examples/claude-code.yaml`）。
   - 典型用法：自动过 OTP 后进入远程 shell。
   - 只能由用户在交互式终端里运行。Claude 的 Bash 工具没有终端，会报「handoff 需要在交互式终端里运行」：这时把命令给用户自己执行，不要尝试绕过。
   - 含 handoff 的 flow 不能批量执行。
@@ -181,7 +181,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 
 ## 浏览器登录（browser step）
 
-- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。v0.6.1 之后（目前只在 main 分支，先 `autoflow lint` 确认本机版本认得）还有 `select`（按 `value` 或 `label` 选下拉框选项）、`read`（把元素文字读成一个名字，同一步骤里用 `fill` 的 `from` 填回，声明成 `outputs` / `sensitive_outputs` 后传给后面的步骤；读到的值不进日志）、`frame`（进入 iframe，再写一个就进入它里面的 iframe，`frame: ''` 回到页面）、`window`（`new` 切到刚打开的新窗口，`{url: 正则}` 按地址选，`main` 切回），以及写在任意动作旁边的 `if: {read: 名字, match: 正则}`（读到的值匹配时才执行这个动作）。写法见 autoflow 仓库 README 的「Browser logins」一节，里面有一段完整的 Grafana 登录配置。`examples/authentication-test.yaml` 有 11 个对着公开练习站 Authentication Test 可以直接运行的例子（分页登录、慢响应、动态字段名、下拉框、页面上的验证码、安全问题、iframe、新窗口、TOTP 加会话复用），里面的密码和种子是对方公布的测试值，只作演示，真实的秘密仍然用密钥库来源。
+- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。v0.7.0 起还有 `select`（按 `value` 或 `label` 选下拉框选项）、`read`（把元素文字读成一个名字，同一步骤里用 `fill` 的 `from` 填回，声明成 `outputs` / `sensitive_outputs` 后传给后面的步骤；读到的值不进日志）、`frame`（进入 iframe，再写一个就进入它里面的 iframe，`frame: ''` 回到页面）、`window`（`new` 切到刚打开的新窗口，`{url: 正则}` 按地址选，`main` 切回），以及写在任意动作旁边的 `if: {read: 名字, match: 正则}`（读到的值匹配时才执行这个动作）。写法见 autoflow 仓库 README 的「Browser logins」一节，里面有一段完整的 Grafana 登录配置。`examples/authentication-test.yaml` 有 11 个对着公开练习站 Authentication Test 可以直接运行的例子（分页登录、慢响应、动态字段名、下拉框、页面上的验证码、安全问题、iframe、新窗口、TOTP 加会话复用），里面的密码和种子是对方公布的测试值，只作演示，真实的秘密仍然用密钥库来源。
 - 会话保存在 `~/.local/state/autoflow/browser/<state>.json`（0600，含 cookie，按密码对待）；配 `check.browser` 后只有会话失效才重新登录。同一个 flow 用于多个主机时，`state` 写成模板（如 `web-{{.params.host}}`），每个主机一份会话，否则会互相覆盖。
 - 首次使用要 `autoflow browser install`：会下载 Playwright 驱动和 Chromium（约 800 MB，Linux 实测：浏览器 681 MB + 驱动 135 MB，放在用户缓存目录）。这是下载操作，先告诉用户大小和位置，等批准；`autoflow browser status` 只读检查。
 - 写选择器前先只读看页面：可以用 Claude 的浏览器工具打开登录页，读出表单字段的 `name` / `id` / `autocomplete`，不要猜。调试时可临时加 `headed: true` 让用户看到窗口。
@@ -190,7 +190,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 - OAuth：对接自己的 IdP（Keycloak / Dex 等）的设备授权和客户端凭据。示例目录里不再有 OAuth 的示例，v0.6.1 及更早的标签下有 `examples/oauth.yaml`（Keycloak 版），可以从那里取。按它的约定，token 存在 `~/.cache/autoflow/oauth/<名字>.json`（0600，含 access / refresh token，按密码对待，不要 cat 到对话里），check 输出 `expires_in`，`autoflow check` 会显示到期时间。换 IdP 时按页面实际字段改选择器。
 - 不用于 Google、GitHub 等公共登录：它们会拦截自动化浏览器，也不要尝试伪装或绕过人机验证。这些场景用 token（`examples/github.yaml`、`examples/google-cloud.yaml`）。
 
-## 存储文件（v0.6.1 之后，目前只在 main 分支）
+## 存储文件（v0.7.0 起）
 
 没有钥匙串、也没有 Secret Service 的机器（容器、无桌面的服务器）上，用 `AUTOFLOW_STORE_FILE=<文件>` 让 OTP 账号和密码存进一个文件，代替系统密钥库。
 
@@ -205,7 +205,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
 - 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库（v0.5.3 起）；入口是 `autoflow`（v0.5.3 起是先处理密钥库再启动 autoflow 的入口脚本，用法不变），以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.6.1 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.7.0 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
   - 密钥库（gnome-keyring）v0.5.3 起才有；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
@@ -214,7 +214,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
     - 这个密码是卷里内容的唯一保护，按秘密对待：不写进命令行、compose 文件或镜像，Claude 也不要替用户设定或读取它。
     - 密码不对时入口脚本以退出码 2 退出，报 `the keyring did not unlock`。
     - 不给密码就没有密钥库：秘密用 `env` 或 `command` 来源，TOTP 验证码用 `totp` 来源、种子来自前两者之一。
-    - 另一条路是存储文件（v0.6.1 之后，目前只在 main 分支）：`-e AUTOFLOW_STORE_FILE=/store/autoflow.json -v autoflow-store:/store`，再用不带值的 `-e AUTOFLOW_OTP_KEY` 传主密钥。OTP 账号和密码存在这个文件里，不需要密钥库；见下面「存储文件」。
+    - 另一条路是存储文件（v0.7.0 起，镜像里的 `/store` 目录也是这个版本才有）：`-e AUTOFLOW_STORE_FILE=/store/autoflow.json -v autoflow-store:/store`，再用不带值的 `-e AUTOFLOW_OTP_KEY` 传主密钥。OTP 账号和密码存在这个文件里，不需要密钥库；见下面「存储文件」。
   - 没带 Chromium 和二维码识别工具（`zbarimg`）：browser step 和 `--qr` 用不了；容器里添加 OTP 账号用 `docker run -it ... otp add <名字>`，由用户在自己的终端里输入种子。
   - 含 `handoff` 的 flow 要 `docker run -it`，由用户在自己的终端里运行。
   - 挂载进去的配置和其他文件要让 uid 10001 读得到，否则报 `permission denied`。

@@ -76,7 +76,8 @@
 - 修改本地 SSH 配置需要批准：`~/.ssh/config`、`known_hosts`、`authorized_keys`、密钥文件
 
 ### Google Cloud Shell（测试环境）
-- Docker 构建 / 运行、拉镜像、装包试验、验证安装脚本等需要干净隔离环境的测试，优先在 Google Cloud Shell 里执行，不污染本机；用法见 `cloud-shell` skill
+- 构建镜像用本机的 Apple `container build`，不在本机装 docker；用法见 `container-image` skill
+- 用 docker 运行容器、装包试验、验证安装脚本等需要干净隔离环境的测试，优先在 Google Cloud Shell 里执行，不污染本机（构建完要接着用 docker 试运行的，连构建一起放过去）；用法见 `cloud-shell` skill
 - Cloud Shell 内的测试操作可直接执行，不受上面「SSH 与远程主机」的批准限制；但不在里面存放凭据、token 或公司内网信息
 - ❗ **不创建任何付费资源**：不执行 `gcloud compute / container / run / functions / sql / ...` 的 create / deploy，不 `gcloud services enable`，不建 GCS bucket / Artifact Registry 仓库，不往 GCR / AR 推镜像，不创建项目、不动 billing；需要时先说明可能的费用并问我
 

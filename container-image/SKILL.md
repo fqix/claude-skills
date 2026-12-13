@@ -1,14 +1,14 @@
 ---
 name: container-image
-description: 查看、复制、同步、离线搬运和构建容器镜像（Docker / OCI），以及把镜像送进 containerd、kind 或 Kubernetes 节点：用 skopeo 不拉取就查看镜像（有哪些 tag、digest、支持哪些平台、多大、入口和用户）、在仓库之间复制或批量同步（skopeo copy / sync，多架构、保持 digest）、导出成 tar 带进离线环境、登录私有仓库；docker buildx 多架构构建和 Dockerfile 写法；用 ctr / crictl / nerdctl / kind load 导入镜像；排查 ImagePullBackOff、manifest unknown、no matching manifest、exec format error、unauthorized、x509、toomanyrequests。凡是提到镜像、image、tag、digest、manifest、多架构、镜像仓库（Harbor、ghcr、registry）、skopeo、crane、docker pull / push / save / load / build、镜像同步 / 迁移 / 离线包、Pod 拉不到镜像，或想确认某个镜像有没有 arm64、有多大、是不是同一个版本，都应使用，即使用户没有说出具体工具。
+description: 查看、复制、同步、离线搬运和构建容器镜像（Docker / OCI），以及把镜像送进 containerd、kind 或 Kubernetes 节点：用 skopeo 不拉取就查看镜像（有哪些 tag、digest、支持哪些平台、多大、入口和用户）、在仓库之间复制或批量同步（skopeo copy / sync，多架构、保持 digest）、导出成 tar 带进离线环境、登录私有仓库；用 Apple 的 container build 多架构构建和 Dockerfile 写法；用 ctr / crictl / nerdctl / kind load 导入镜像；排查 ImagePullBackOff、manifest unknown、no matching manifest、exec format error、unauthorized、x509、toomanyrequests。凡是提到镜像、image、tag、digest、manifest、多架构、镜像仓库（Harbor、ghcr、registry）、skopeo、crane、docker pull / push / save / load / build、container build、镜像同步 / 迁移 / 离线包、Pod 拉不到镜像，或想确认某个镜像有没有 arm64、有多大、是不是同一个版本，都应使用，即使用户没有说出具体工具。
 ---
 
 # 容器镜像
 
-本机（macOS arm64）实测只装了 `skopeo` 和 `kind`，没有 docker、crane、ctr、crictl、nerdctl。所以：
+本机（macOS arm64）实测装了 `skopeo`、`kind` 和 Apple 的 `container`，没有 docker、crane、ctr、crictl、nerdctl。所以：
 
 - 查看、复制、同步、导出镜像用 skopeo，它不需要守护进程，也不需要先把镜像拉到本地。
-- `docker build` / `docker run` 按全局规则放到 Google Cloud Shell 里做（见 `cloud-shell` skill），不在本机装 docker。
+- 构建镜像用 Apple 原生的 `container build`（见「构建」），不在本机装 docker。
 - 用某个工具前先 `command -v <工具>` 确认它在不在；机器上的工具可能已经和这里写的不一样。
 - 别人给的命令用的是 crane 时不用为此装它，换成 skopeo 的等价写法：`crane ls` → `skopeo list-tags`，`crane manifest` → `skopeo inspect --raw`，`crane digest` → `skopeo inspect --raw … | skopeo manifest-digest /dev/stdin`，`crane config` → `skopeo inspect --config`，`crane copy` → `skopeo copy --all --preserve-digests`。
 - 下面 skopeo 和 kind 的命令在 skopeo 1.25.2 上实测过；docker、ctr、crictl、nerdctl 的命令本机没法实测，执行前先看 `<工具> <子命令> --help` 核对参数。
@@ -110,21 +110,45 @@ shasum -a 256 /path/app.tar                                                     
 
 ## 构建
 
-- 本机没有 docker：构建和试运行放到 Cloud Shell（`cloud-shell` skill），那里是 amd64。Cloud Shell 的约束照旧：不创建付费资源，不往 GCR / Artifact Registry 推镜像。
-- 多架构构建（未在本机实测）：
-  ```bash
-  docker buildx build --progress=plain --platform linux/amd64,linux/arm64 -t <仓库>/<路径>:<tag> --push .
-  ```
-  多平台的结果装不进本地的经典镜像存储，所以要么 `--push` 到仓库，要么 `-o type=oci,dest=<文件>.tar` 导出成文件。`--push` 是写仓库，先批准。
-- 非本机架构靠 QEMU 模拟，编译会慢很多。能交叉编译的语言（Go）让构建阶段跑在本机架构上：`FROM --platform=$BUILDPLATFORM golang:… AS build`，再用 `ARG TARGETOS TARGETARCH` 传给 `GOOS` / `GOARCH`。
-- 写 Dockerfile 时：
-  - 基础镜像写明版本，要可复现就带 digest（`FROM debian:trixie-slim@sha256:…`）。
-  - 多阶段构建，运行镜像里只放运行需要的东西；以非 root 用户运行（`USER`）。
-  - 写 `.dockerignore`，不要把 `.git`、凭据、模型文件带进构建上下文。
-  - 秘密不要放进 `ARG`、`ENV` 或任何一层（`docker history` 都能看到）：构建时需要的用 `--mount=type=secret`。模型权重、HF token 按全局规则不写进镜像。
-  - 依赖下载放在源码 `COPY` 之前，并用缓存挂载（`--mount=type=cache`），改代码时不用重下依赖。
-  - 构建环境访问不了默认源时，用构建参数传代理或镜像源（例如 `--build-arg GOPROXY=…`），不要写死在 Dockerfile 里。
-- 构建完用「查看镜像」里的命令核对：平台齐不齐、用户是不是非 root、大小是否合理。
+本机用 Apple 原生的 `container` 命令构建（实测 1.7.1，macOS arm64；底层是 BuildKit，Dockerfile 写法不变）。不需要 docker，也不用为了构建去 Cloud Shell。
+
+```bash
+container system status                                   # 服务要在运行；没起来时 container system start（先告诉用户）
+container build --progress plain -t <仓库>/<路径>:<tag> --platform linux/amd64,linux/arm64 .
+container image list                                      # DIGEST 列是清单列表 digest 的前 12 位
+container image inspect <镜像> | jq '[.[0].variants[] | "\(.platform.os)/\(.platform.architecture)"]'   # 构建出了哪些平台
+```
+
+- ❗ 不要加 `-q`：实测在非终端下（Claude 的 Bash 就是）`container build -q` 会一直卡住不退出。用 `--progress plain`，它同时满足持续输出进度的要求。
+- 不写 `--platform` 时只构建本机架构 `linux/arm64`。集群节点是 amd64 时必须显式写；多个平台用逗号分隔或重复 `--platform`，两种写法实测都得到多架构镜像。
+- 构建由一个叫 `buildkit` 的 builder 容器执行，首次构建会自动启动它，默认 2 CPU / 2 GB。大镜像或编译重的构建用 `-c <核数> -m <内存>` 调大；用完可以 `container builder stop` 释放资源。
+- 其他常用选项：`-f <Dockerfile>`、`--target <阶段>`、`--build-arg k=v`、`--no-cache`、`--pull`、`--secret id=<名字>,src=<文件>`（配合 Dockerfile 里的 `--mount=type=secret`）。完整列表看 `container build --help`。
+- ❗ `.dockerignore` 里不要写「排除整个目录再取反」（`scripts` 加 `!scripts/entry.sh`）：实测构建会在 `load build context` 失败，报 `changes out of order`。把排除写成 `scripts/*` 再取反就能通过，docker 下两种写法等价。
+- 跨架构的 `RUN` 步骤靠模拟执行，速度未实测。能交叉编译的语言（Go）让构建阶段跑在本机架构上：`FROM --platform=$BUILDPLATFORM golang:… AS build`，再用 `ARG TARGETOS TARGETARCH` 传给 `GOOS` / `GOARCH`。
+
+构建出来的镜像在 `container` 自己的镜像库里，往外送有两条路：
+
+```bash
+container image save -o /path/app.tar <镜像>                                    # OCI 归档，多架构一起导出
+skopeo inspect --raw oci-archive:/path/app.tar | skopeo manifest-digest /dev/stdin   # 应与 container image list 的 DIGEST 一致
+skopeo copy --all --preserve-digests oci-archive:/path/app.tar docker://<仓库>/<路径>:<tag>
+container image push <仓库>/<路径>:<tag>                                        # 或直接推送；--platform 可以只推部分平台
+```
+
+- 推送是写仓库，先批准。`container image push` 用的是 `container registry login <仓库>` 的登录（和 skopeo 的凭据文件是两套），同样让用户自己在终端登录，不要把密码写进参数。
+- `container image save` 导出的是 OCI 归档，实测 skopeo 能按 `oci-archive:` 读出两个平台，digest 与构建时一致。要给 `kind load image-archive` 或 `docker load` 用时，再用 skopeo 转成单平台的 `docker-archive`（见「导出成文件」）。
+- 只有在需要干净的 Linux 环境、或要用 docker 特有功能时才去 Cloud Shell（`cloud-shell` skill）；那里的约束照旧：不创建付费资源，不往 GCR / Artifact Registry 推镜像。
+
+写 Dockerfile 时：
+
+- 基础镜像写明版本，要可复现就带 digest（`FROM debian:trixie-slim@sha256:…`）。
+- 多阶段构建，运行镜像里只放运行需要的东西；以非 root 用户运行（`USER`）。
+- 写 `.dockerignore`，不要把 `.git`、凭据、模型文件带进构建上下文。
+- 秘密不要放进 `ARG`、`ENV` 或任何一层：构建时需要的用 `--secret`。模型权重、HF token 按全局规则不写进镜像。
+- 依赖下载放在源码 `COPY` 之前，并用缓存挂载（`--mount=type=cache`），改代码时不用重下依赖。
+- 构建环境访问不了默认源时，用构建参数传代理或镜像源（例如 `--build-arg GOPROXY=…`），不要写死在 Dockerfile 里。
+
+构建完用「查看镜像」里的方法核对：平台齐不齐、用户是不是非 root、大小是否合理。
 
 ## 把镜像送进 kind、containerd 和集群
 

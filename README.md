@@ -26,24 +26,54 @@ done
 
 ### 全局配置（可选）
 
-`global/` 是我自己的全局指令和按路径加载的规则，内容是个人习惯（中文回复、审批约定、进度输出格式等），按需参考或替换成你自己的：
+`global/` 是我自己的全局指令、按路径加载的规则和 hook，内容是个人习惯（中文回复、审批约定、进度输出格式等），按需参考或替换成你自己的：
 
 | 文件 | 软链到 | 说明 |
 |---|---|---|
 | [global/CLAUDE.user.md](global/CLAUDE.user.md) | `~/.claude/CLAUDE.md` | 用户级指令：工作方式、进度输出与 Emoji 约定、需要批准的操作（K8s、SSH、Cloud Shell、Git / GitHub、AI 任务、依赖）、提交规范；skill 由 Claude Code 按描述触发，这里不重复列出 |
 | [global/rules/](global/rules/) | `~/.claude/rules` | 按 `paths` 匹配文件后才加载的规则：Go、Operator / Controller、VS Code 插件 |
+| [global/hooks/](global/hooks/) | `~/.claude/hooks` | PreToolUse hook：`git commit` 前跑 commit-check 的暂存区扫描，有 ❌ 项就拦住；kubectl / helm 变更落在非 kind 集群时弹确认框 |
 
 ```bash
 mkdir -p ~/.claude
 # 已有的真实文件 / 目录先改名备份；ln -sfn 遇到真实目录会把链接建到目录里面，而不是替换它
-for f in CLAUDE.md rules; do
+for f in CLAUDE.md rules hooks; do
   [ -e ~/.claude/$f ] && [ ! -L ~/.claude/$f ] && mv ~/.claude/$f ~/.claude/$f.bak-$(date +%Y%m%d%H%M%S)
 done
 ln -sfn ~/github/claude-skills/global/CLAUDE.user.md ~/.claude/CLAUDE.md
 ln -sfn ~/github/claude-skills/global/rules ~/.claude/rules
+ln -sfn ~/github/claude-skills/global/hooks ~/.claude/hooks
 ```
 
-- 软链后两者都能正常加载：rules 只在读到匹配 `paths` 的文件后才进入上下文。
+hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面三项和 `CLAUDE.user.md` 里的规则配套，合并进你自己的 settings：
+
+```json
+{
+  "attribution": { "commit": "", "pr": "", "sessionUrl": false },
+  "permissions": {
+    "ask": [
+      "Bash(git push *--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "~/.claude/hooks/guard.py" }]
+      }
+    ]
+  }
+}
+```
+
+- `attribution`：关掉 Claude Code 默认加的 `Co-Authored-By` 和 PR 署名。
+- `permissions.ask`：force push 弹确认框。
+- `hooks`：`guard.py` 只按字面解析命令，是兜底而不是保证；经 ssh、脚本文件或别名间接执行的命令看不到，它依赖同仓库的 `commit-check/scripts/staged-scan.py`。
+
+- 软链后 `CLAUDE.md` 和 rules 都能正常加载：rules 只在读到匹配 `paths` 的文件后才进入上下文。
 - 仓库里的文件名用 `CLAUDE.user.md` 而不是 `CLAUDE.md`，避免在本仓库里工作时又被当作目录级 CLAUDE.md 重复加载。
 - 改全局指令时直接改仓库里的文件；如果某个编辑器用「写临时文件再改名」的方式保存 `~/.claude/CLAUDE.md`，软链会被换成普通文件，可以用 `[ -L ~/.claude/CLAUDE.md ] || echo "已不是软链"` 检查。
 

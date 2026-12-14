@@ -12,7 +12,6 @@ autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.co
   - 选项按命令归属：给了命令不用的选项会报 `unknown flag`（以前会被忽略），选项写在子命令之后（`autoflow otp list --json`）。
   - 每个命令和子命令都有 `--help`，不确定某个命令接受哪些选项时先看它，不要凭记忆写。
   - 补全脚本改由 cobra 生成（`autoflow completion bash|zsh|fish|powershell`）；存成文件的旧脚本要重新生成。
-- v0.5.0 移除了后台会话保持（`keep` / `status` / `service` / `notify`），见下面「已移除：会话保持」。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
 - 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、`autoflow pass` 密码、gopass 库（v0.8.0 起）、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
@@ -130,24 +129,14 @@ flows:
   - 允许为空的字段用 `{{index .pass.<名字> "url"}}` 读取（名字里有 `.` 或 `-` 时写 `{{index (index .pass "my-login") "url"}}`）：没填时得到空字符串，不触发预检。只在确实可以为空时用，不要用它绕过预检。
 - 模板见 autoflow 仓库的 `examples/skopeo.yaml`（两个私有镜像仓库的登录和镜像同步）。
 
-## 已移除：会话保持（keep）
-
-v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）和配置里的 `keep:` / `notify:`。会话改为按需续期：`autoflow run` 发现 check 不通过时登录，ssh 经过 `autoflow proxy` 时登录。
-
-- 运行这些命令会报 `autoflow keep was removed ...`（退出码 2）：不要找替代的后台方案，按需执行 `check` / `run` 即可。
-- 配置里还留着 `keep:` 或 `notify:` 段时，lint 会点名报错，所有命令都会停下。删掉这两段即可；这是用户的配置文件，先给用户看要删的内容。
-- 以前装过后台服务的机器要卸载（改动用户的服务配置，先问用户）：macOS `launchctl bootout gui/$(id -u)/io.github.fqix.autoflow.keep` 后删除 `~/Library/LaunchAgents/io.github.fqix.autoflow.keep.plist`；Linux `systemctl --user disable --now autoflow-keep.service` 后删除 `~/.config/systemd/user/autoflow-keep.service`。
-- `--state <文件>` 改成了 `--state-dir <目录>`（默认 `~/.local/state/autoflow`）；`~/.ssh/config` 的 `ProxyCommand` 里如果带了 `--state`，要一起改。
-- flow 的 check 里的 `expires` / `expires_in` 仍然有效，现在用于让 `autoflow check` 显示到期时间。
-
 ## 编排进阶（依赖图 / 步骤间传值 / 失败分支 / on_fail / sensitive / handoff）
 
-- **条件（when）**：❗ v0.8.0 起 `when` 是 [expr](https://expr-lang.org) 表达式，不再是模板；写之前先 `autoflow version`，v0.7.x 及更早仍按模板写（`'{{eq .reg.x.rc 0}}'`，渲染结果为空、false、0、no 时跳过）。
+- **条件（when）**：❗ `when` 是 [expr](https://expr-lang.org) 表达式，不是模板。
   - 结果必须是布尔值，按真值判断的要写成显式比较：`params.host != ""`，不是 `params.host`；`reg.x.rc == 0`，不是 `reg.x.rc`。
   - 可读 `vars.<名>`、`params.<名>`、`reg.<名>.rc` / `.out`、`steps.<id>.outcome` / `.rc` / `.outputs.<键>`，`on_fail` 里还有 `fail.step` / `fail.error`；id 带 `-` 写 `steps["my-id"]`。名字要直接写出，不能计算（`reg[params.x]` 过不了 lint）。
   - 常用运算符：`== != < <= > >=`、`&& || !`（或 `and or not`）、`contains`、`startsWith`、`endsWith`、`matches`（正则）、`in`。
   - 读不到秘密：sensitive register 的 `.out`、敏感输出、`pass` 都读不到。读一个没执行过的步骤的 register 会报错（不会当成 `rc == 0`），即使它在 `||` 的另一侧。
-  - lint 会编译并检查类型、检查名字是否存在；在依赖图里，`when` 读到的步骤和 register 也必须在 `needs` 里。模板写法的 `when` 会被 lint 拒绝，报错里给出改写结果，照着改即可。
+  - lint 会编译并检查类型、检查名字是否存在；在依赖图里，`when` 读到的步骤和 register 也必须在 `needs` 里。
   - `--dry-run` 只计算只读 `vars` / `params` 的 `when`，读了 `reg` / `steps` 的显示 ❓。
 
 - **依赖图（needs，v0.3.0 起）**：step 加 `id` 和 `needs: [id...]`，flow 就按依赖图执行。互不依赖的步骤并行（`max_parallel` 默认 4），出现失败立即取消其他步骤、再执行 `on_fail`。
@@ -161,7 +150,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
   - 只需要一两个值时优先用 outputs，不要用 `register` 再在模板里切字符串。
   - 密码、token 放 `sensitive_outputs`，只能用 `send_reg: <id>.<key>` 发送；`$AUTOFLOW_OUTPUT` 是管道，不落盘。模板见 `examples/outputs.yaml`。
 
-- **失败后分支**：`ignore_error: true` 的 step 失败后流程继续，`register` 仍会记下失败时的 `rc` 和输出（v0.2.0 起）。后面的 step 用 `when: 'reg.<名字>.rc != 0'` 只在失败时执行，用 `when: 'reg.<名字>.rc == 0'` 只在成功时执行（v0.7.x 及更早写 `'{{ne .reg.<名字>.rc 0}}'` / `'{{eq .reg.<名字>.rc 0}}'`）。典型用法：先静默刷新 token，失败才走完整登录。
+- **失败后分支**：`ignore_error: true` 的 step 失败后流程继续，`register` 仍会记下失败时的 `rc` 和输出（v0.2.0 起）。后面的 step 用 `when: 'reg.<名字>.rc != 0'` 只在失败时执行，用 `when: 'reg.<名字>.rc == 0'` 只在成功时执行。典型用法：先静默刷新 token，失败才走完整登录。
 
 - **on_fail**：flow 失败（包括执行后 check 仍不满足）时按顺序执行的清理步骤。
   - 模板可用 `{{.fail.step}}` 和 `{{.fail.error}}`；v0.8.0 起 `when` 里写 `fail.step` / `fail.error`（例如 `when: 'fail.error contains "timeout"'`）。
@@ -275,7 +264,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 |---|---|---|
 | 0 | 成功，或 check 已满足 | — |
 | 1 | step 失败、check 执行后仍不满足、命令非 0 退出 | 看 `❌` 行和上面的输出 |
-| 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在、未知命令或选项、OTP 主密钥拿不到或不匹配、模板引用的密码条目不存在、命令已移除） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过；主密钥相关的见「OTP 主密钥」 |
+| 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在、未知命令或选项、OTP 主密钥拿不到或不匹配、模板引用的密码条目不存在） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过；主密钥相关的见「OTP 主密钥」 |
 | 3 | 同一提示超过 `max` 次 | 多半是密码或 OTP 错了，被要求重输。**不要重试**，先查秘密来源和时间同步，再告诉用户 |
 | 4 | 命中 `fail` 规则 | 同上，不要重试 |
 | 124 | 超时 | 网络或提示正则没匹配上（可以用 `--dry-run` 看实际要匹配的正则，对照 echo 出来的真实提示） |
@@ -289,7 +278,6 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 | `secrets check` 报 cotp 输出不是纯数字 | issuer / label 匹配到了多个账号，或者一个都没匹配到；cotp 的 `extract` 是整串通配匹配 |
 | guard `ssh_direct` 拒绝 | 目标配置了 ProxyJump / ProxyCommand。确认要连的确实是目标主机后再改 ssh 配置；不要删掉 guard |
 | 输出里出现 `******` | 正常现象：已发送的秘密（包括终端回显）都会被屏蔽。v0.7.0 的浏览器步骤如果 `read` 到的值短于 4 个字节，报错文本里相同的字符也会被打成 `******`（例如超时毫秒数里的数字）；v0.7.1 起只在这个值单独出现时才屏蔽 |
-| lint 报 `when is an expression, not a template; write it as: ...`（v0.8.0 起） | `when` 还是模板写法。按报错给出的改写替换；没给出改写时，去掉 `{{ }}` 和字段前的 `.`，写成显式比较 |
 | lint 报 `when: expected bool, but got string` 之类（v0.8.0 起） | 表达式结果不是布尔值，例如 `when: 'params.host'`。改成显式比较 `params.host != ""` |
 | 某一步报 `when: register "x" has not been set`（v0.8.0 起） | `when` 读了一个没执行过（被跳过）的步骤的 register。改成先判断那一步的 `steps.<id>.outcome`，或让登记 register 的步骤总会执行 |
 | lint 报 `shell syntax error at line N, column M: ...`（v0.8.0 起） | 字符串形式的命令有 shell 语法错误（行列号从命令第一行算起）。修正语法，或改成数组形式；靠模板拼出引号、`fi` 等语法的命令也会报错，要改成数组形式 |
@@ -301,8 +289,6 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 | `the OTP accounts and passwords are protected by a master key`（v0.5.x 是 `the OTP accounts are protected ...`） | 账号和密码已用主密钥加密，而当前环境拿不到密钥（Claude 的 Bash 没有终端可以提示）。让用户在自己的终端运行同一条命令；不要绕过，见「OTP 主密钥」。如果这条报错出现在 flow 的某一步里（v0.5.0，退出码 1），说明登录已经开始过：**不要重试**，并告诉用户这算一次失败的登录尝试 |
 | `the OTP master key does not match the stored accounts` | 给的密钥不是这批账号的那一把（消息里会说它来自环境变量、`otp_key` 还是终端）。让用户核对密码管理器里的密钥；`autoflow otp key status` 可以看两边的密钥标识 |
 | `no master key was entered within 1m0s` / `did not provide the master key within 1m0s` | 终端提示或 `otp_key` 的密钥源 1 分钟内没有结果。让用户重新运行并及时输入 / 确认 |
-| `autoflow keep was removed ...`，或 lint 报 `keep: autoflow keep was removed` | v0.5.0 起没有后台会话保持，见「已移除：会话保持」 |
-| `unknown flag: --state`（v0.5.x 是 `flag provided but not defined: -state`） | `--state` 已改为 `--state-dir <目录>` |
 | `unknown shorthand flag: 'd' in -dry-run` 之类 | v0.6.0 起长选项要写两个横线：`--dry-run` |
 | `unknown flag: --xxx (see autoflow <命令> --help)` | v0.6.0 起选项按命令归属：这个命令不接受该选项，或选项写在了子命令前面。看 `autoflow <命令> --help` |
 | `unknown command "x" for "autoflow otp"` | 子命令拼错了；`autoflow otp --help` / `autoflow pass --help` 列出全部子命令 |

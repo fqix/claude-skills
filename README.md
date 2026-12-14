@@ -103,7 +103,8 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 ### 依赖
 
 - autoflow，安装见上面 [autoflow](#autoflow) 一节
-- macOS（钥匙串）或 Linux（Secret Service，需要 `secret-tool`）：密码和 TOTP 密钥都存在这里
+- autoflow v0.9.0 起：密码和 TOTP 密钥存在 gopass 的 age 库里，由 autoflow 内嵌的 gopass 读写，不需要 `gopass` 命令、agent 或 pinentry
+- macOS（钥匙串）或 Linux（Secret Service，需要 `secret-tool`）：存 gopass 库的口令
 - `tsh`（Teleport 客户端）
 
 ### 初始化
@@ -120,9 +121,12 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
      jms-all: [jms-dev, jms-test]          # ~/.ssh/config 里的 JumpServer 别名
 
    secrets:
-     teleport_pw:  {keychain: {service: teleport}}
-     teleport_otp: {otp: {name: teleport}}
-     jms_otp:      {otp: {name: jumpserver}}
+     gopass_age:   {keychain: {service: autoflow, account: gopass-age}}   # gopass 库的口令
+     teleport_pw:  {gopass: {name: teleport}}                           # 条目第一行
+     teleport_otp: {gopass: {name: teleport, otp: true}}                # 条目的 otpauth: 行
+     jms_otp:      {gopass: {name: jumpserver, otp: true}}
+
+   gopass_key: gopass_age
 
    flows:
      teleport:
@@ -151,18 +155,22 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
              fail: ['Permission denied', 'continue connecting \(yes', 'Select MFA Option']
            timeout: 60s
    ```
-2. 把 Teleport 密码存进系统密钥库。两条命令都会提示输入，避免密码留在 shell 历史里：
+2. 把 gopass 库的口令存进系统密钥库（自己定一个口令）。两条命令都会提示输入，避免口令留在 shell 历史里：
    ```bash
-   security add-generic-password -s teleport -a <teleport 用户名> -w            # macOS
-   secret-tool store --label teleport service teleport account <teleport 用户名>  # Linux
+   security add-generic-password -s autoflow -a gopass-age -w                                  # macOS
+   secret-tool store --label 'autoflow gopass' service autoflow account gopass-age              # Linux
    ```
-3. 添加 OTP 账号，名字要和配置里的 `{otp: {name: ...}}` 一致。可以按提示粘贴 `otpauth://` 链接或 Base32 密钥（不回显），也可以用 `--qr` 识别二维码图片、剪贴板或屏幕区域：
+3. 建 gopass 的 age 库（已有的 age 身份文件、口令能打开的话会沿用）：
    ```bash
-   autoflow otp add teleport
-   autoflow otp add jumpserver --qr screen
+   autoflow gopass init
    ```
-   账号在 Google Authenticator 里的话，`autoflow otp import --qr <导出二维码>` 可以批量导入；已经在用 cotp 的话，`autoflow otp import-cotp` 可以一次迁移全部账号。
-4. 自检：
+4. 写入密码和 TOTP 种子，条目名要和配置里的 `{gopass: {name: ...}}` 一致。值从终端读（不回显、输入两次）或从管道读，不走命令行参数：
+   ```bash
+   autoflow gopass set teleport                                  # Teleport 密码
+   autoflow gopass set teleport --field otpauth --force          # Teleport 的 otpauth:// 链接
+   pbpaste | autoflow gopass set jumpserver --field otpauth      # JumpServer 的 otpauth:// 链接，macOS 上从剪贴板读
+   ```
+5. 自检：
    ```bash
    autoflow lint && autoflow secrets check && autoflow check teleport
    ```
@@ -173,7 +181,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - **JumpServer**：koko 先做公钥认证，再用 keyboard-interactive 询问 `[OTP Code]: `。autoflow 在 pty 里运行 `ssh -fN` 建立 ControlMaster 主连接并应答 OTP，有效期内后续 ssh 都复用这条连接。`ssh_direct` guard 用 `ssh -G` 解析实际目标，经过 ProxyJump / ProxyCommand 的连接一律拒绝，再加上别名白名单，防止把凭据交给其他主机。
 - 每个提示默认只应答一次，命中失败输出立即中止且不重试，避免反复输错导致锁号。
 
-密码和 TOTP 密钥都放在同一台机器上，也就意味着这台机器上的第二因素只靠系统钥匙串（登录密码）来保护；钥匙串里的条目还能被以你身份运行的任何进程静默读取。autoflow v0.5.0 起可以用主密钥加密 OTP 账号（`autoflow otp key migrate`），之后每次使用都要提供密钥；如果再用 `otp_key` 把密钥也放进钥匙串来免输入，保护就基本回到原来的水平。请自行评估是否可以接受。
+密码和 TOTP 密钥都放在同一台机器上。它们在 gopass 库里是加密的，但库的口令放在钥匙串里免输入（`gopass_key`），所以这台机器上的第二因素实际上只靠系统钥匙串（登录密码）来保护；钥匙串里的条目还能被以你身份运行的任何进程静默读取。不想这样的话，去掉配置里的 `gopass_key`，autoflow 每次会在终端询问口令。请自行评估是否可以接受。
 
 ## dbhub
 

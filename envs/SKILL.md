@@ -13,7 +13,7 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 
 | 命令 | 作用 |
 |---|---|
-| `envs.py list` | 列出每个环境的说明、kubectl 前缀、登录方式、数据库工具名、组件 |
+| `envs.py list` | 列出每个环境的说明、kubectl 前缀、登录方式、数据库连接名、组件 |
 | `envs.py check [环境 ...]` | 检查能否访问，默认检查全部；失败时给出该环境的登录方式，退出码 2 |
 | `envs.py versions <环境> [--filter 正则]` | 该环境各 Deployment 的镜像 tag、digest、就绪情况 |
 | `envs.py diff <环境A> <环境B> [--filter 正则]` | 对比两个环境的镜像；tag 不同时列出两边的 digest 和相差的提交 |
@@ -26,7 +26,7 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 - 每个环境的 `description`：是哪套环境、怎么更新、是不是生产
 - kubectl 前缀：后面直接接子命令。经 ssh 的环境是 `ssh -o BatchMode=yes <主机> "kubectl ... <子命令>"`
 - 登录方式：访问失败时按它登录
-- 数据库：这个环境对应的 DBHub 工具名
+- 数据库：这个环境对应的 DBX 连接名
 - 组件：这个环境里每个 MQ、Redis 等中间件的类型、地址、用途和访问方式
 
 ## 使用规范
@@ -48,7 +48,7 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 - 先 check，已经满足就不要重复登录。登录失败不要反复重试，连续失败可能锁账号。
 
 **查库**
-- 环境的 `db` 是 DBHub 的工具名，查库规范见 `dbhub` skill。环境没有写 `db` 时，先问用户用哪个源。
+- 环境的 `db` 是 DBX 的连接名，查库时作为 `dbx_query` 等工具的 `connection_name`，查库规范见 `dbx` skill。环境没有写 `db` 时，先问用户用哪个连接。
 
 **组件（MQ、Redis 等）**
 - 地址、topic、消费组、访问方式以 `list` 的输出为准。同一种组件在不同环境里地址不同，一个环境里也可能有几套，不要把一个环境的地址用到另一个环境。清单里没有的组件先问用户，不要从 Service 名字猜。
@@ -103,7 +103,7 @@ tag 不同、tag 以 `-<短提交号>` 结尾、并且清单里设了 `repo_root
   - `kubeconfig`：本机 kubeconfig 文件，不能和 `ssh` 同时写
   - `context`：kubeconfig 里的 context；和 `ssh` 一起写时是远端主机上的 context
 - 建议填：`description`，写清楚是哪套环境、怎么更新、是不是生产，选环境时靠它
-- 可选：`login`（访问失败时怎么登录，写成一句话）、`db`（对应的 DBHub 工具名）
+- 可选：`login`（访问失败时怎么登录，写成一句话）、`db`（对应的 DBX 连接名）
 
 **`[[envs.components]]` 字段**：环境里的组件，写在所属 `[[envs]]` 块的后面，每个组件一块
 - 必填：`id`（环境内唯一，如 `kafka`、`redis-cache`）、`type`（kafka / rabbitmq / rocketmq / redis / elasticsearch / minio 等，自由填写）

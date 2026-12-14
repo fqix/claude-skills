@@ -7,7 +7,7 @@
 | [autoflow](autoflow/) | 用 [autoflow](https://github.com/fqix/autoflow) 执行或新增配置驱动的终端自动化流程：自动应答交互式命令、多步编排、批量执行、ssh ProxyCommand、浏览器登录、OTP 账号和密码管理 |
 | [teleport](teleport/) | 自动完成 Teleport（`tsh login`）的 MFA 登录，排查 kubectl 经 Teleport 访问集群的问题；底层调用 autoflow |
 | [jumpserver](jumpserver/) | 自动完成 JumpServer SSH 的 MFA 登录并复用连接；底层调用 autoflow |
-| [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
+| [dbx](dbx/) | 通过 [DBX](https://github.com/t8y2/dbx) 的 MCP 安全查库（选连接、先看结构、只读、控制行数、UTC 时区），以及核对 DBX 里的连接和 MCP 权限 |
 | [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本、对比两个环境的镜像并列出相差的提交 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
@@ -183,19 +183,19 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 
 密码和 TOTP 密钥都放在同一台机器上。它们在 gopass 库里是加密的，但库的口令放在钥匙串里免输入（`gopass_key`），所以这台机器上的第二因素实际上只靠系统钥匙串（登录密码）来保护；钥匙串里的条目还能被以你身份运行的任何进程静默读取。不想这样的话，去掉配置里的 `gopass_key`，autoflow 每次会在终端询问口令。请自行评估是否可以接受。
 
-## dbhub
+## dbx
 
 ### 依赖
 
-- 已注册为 Claude Code MCP server 的 [DBHub](https://github.com/bytebase/dbhub)，使用 TOML 配置（`--config=...`）；skill 中的行为说明按 v2.1.0 源码核实
-- Python ≥ 3.11（`dbhub-info.py` 用标准库 `tomllib`）
-- 可选：macOS 钥匙串（`dbhub-launch.sh` 从中读取密码）
+- [DBX](https://github.com/t8y2/dbx) 桌面应用，以及它安装的 `~/.dbx/bin/dbx-mcp`，注册为 Claude Code MCP server：`claude mcp add --scope user dbx -- ~/.dbx/bin/dbx-mcp`；skill 中的行为说明按 dbx-mcp 0.4.151 实测和源码核实
+- Python 3（`dbx-info.py` 只用标准库）
 
 ### 要点
 
-- `dbhub-info.py`：只读概览数据源、工具名（`execute_sql_<id>` 等）、只读 / `max_rows`，并提示风险。不输出密码。
-- DBHub v2.1.0 中，`execute_sql` 不写 `readonly = true` 时**默认可写**；没有声明任何 `[[tools]]` 的数据源也会得到可写的 `execute_sql`。建议为每个源显式声明只读工具。
-- 配置支持 `${VAR}` 引用环境变量。`dbhub-launch.sh` 作为 MCP 的启动命令，会从钥匙串（service=`dbhub`，account=变量名）取值注入，这样配置文件里不用再写明文密码。
+- 连接和 MCP 权限都在 DBX 桌面应用里管理；密码用 AES-256-GCM 加密后存进本地库，密钥在系统钥匙串，不会明文落盘
+- MCP 权限从未配置时**默认可写**，所有连接、所有工具都开放：在「设置 → MCP」里设为只读，并限定允许的连接和工具
+- `dbx-info.py`：以只读方式打开 DBX 的本地库，概览连接（密码是否加密、`time_zone` 参数）和 MCP 权限，并提示风险；不输出密码
+- 查询用 `dbx_query`（只接受单条只读语句），默认只返回 100 行，最多 1000 行
 
 ## envs
 
@@ -206,7 +206,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 
 ### 要点
 
-- 形式上和 dbhub 一样：清单里每个 `[[envs]]` 是一套环境，`description` 写清楚是哪套环境，Claude 按环境名选，不凭印象拼主机和 namespace
+- 清单里每个 `[[envs]]` 是一套环境，`description` 写清楚是哪套环境，Claude 按环境名选，不凭印象拼主机和 namespace
 - 环境里的组件（Kafka、RabbitMQ、Redis 等）写成 `[[envs.components]]`：类型、地址、用途、访问方式；不写密码，只写凭据在哪里
 - 接入方式有两种：本机 `kubeconfig` / `context`，或者 `ssh` 到跳板机上执行 kubectl（JumpServer 后面的集群）；登录失效时按清单里的 `login` 走 `teleport` / `jumpserver` skill
 - `envs.py` 对集群只执行 `kubectl get`。`diff` 按 Deployment 名对齐两个环境、比较镜像 tag；tag 以 `-<短提交号>` 结尾且本机有同名仓库时，列出谁落后、差哪些提交

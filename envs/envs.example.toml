@@ -18,7 +18,7 @@ ssh = "jms-dev"                 # ~/.ssh/config 里的别名：kubectl 要先 ss
 context = "dev-cluster"         # 可选；经 ssh 时是远端主机上的 context
 namespace = "myapp-dev"
 login = "jumpserver skill：autoflow check jms -p host=jms-dev，不满足再 autoflow run jms -p host=jms-dev"
-db = "execute_sql_dev"          # 可选；这个环境对应的 DBHub 工具名
+db = "dev"                      # 可选；这个环境对应的 DBX 连接名
 
 # 可选：这个环境里的组件（MQ、Redis 等中间件），每个一个 [[envs.components]]，跟在所属环境后面。
 # id 和 type 必填。不写密码：凭据只在 access 里写来源（哪个 Secret、哪个密码库条目）。
@@ -42,4 +42,4 @@ description = "预发环境，手动发布，常落后 dev"
 kubeconfig = "~/.kube/staging.yaml"   # 本机 kubectl 直接访问；不能和 ssh 同时写
 namespace = "myapp-staging"
 login = "teleport skill：autoflow check teleport，不满足再 autoflow run teleport"
-db = "execute_sql_staging"
+db = "staging"

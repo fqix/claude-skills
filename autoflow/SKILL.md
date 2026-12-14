@@ -6,7 +6,7 @@ description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.8.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.9.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.6.0 把命令行换成了 cobra，写命令时注意（旧版本不受影响）：
   - 长选项必须两个横线（`--dry-run`）；`-c`、`-p`、`-v` 是 `--config`、`--param`、`--verbose` 的短写。
   - 选项按命令归属：给了命令不用的选项会报 `unknown flag`（以前会被忽略），选项写在子命令之后（`autoflow otp list --json`）。
@@ -211,10 +211,17 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 ## gopass 来源（v0.8.0 起）
 
 - 配置：`{gopass: {name: work/vpn}}` 取条目密码（第一行），加 `field: user` 取「user: ...」这一行，加 `otp: true` 用条目里的种子算 TOTP 验证码（查找顺序同 `gopass otp`：`field` → `otpauth` 字段 → 正文里的 `otpauth://` 行 → `totp` 字段 → 密码本身；HOTP 会被拒绝）。`otp_key` 也可以指向 gopass 条目。
-- autoflow 内嵌 gopass 的 Go API，用 `gopass` 命令相同的配置、库和 agent，但只读：不写库、不提交、不推送。建库、加条目、解锁仍用 `gopass` 命令，这些是用户的操作，Claude 不代为创建条目或解锁。
-- 解锁靠 gopass 自己的 agent（GPG 库用 gpg-agent，age 库用 age agent，后者要先 `gopass config age.agent-enabled true`）。内嵌的 gopass 不会启动 agent：agent 没运行时每次读取都弹 pinentry；没有桌面的机器上让用户先在终端 `gopass age agent unlock`。
+- v0.9.0 起不需要 `gopass` 命令，autoflow 自己建库、写条目、解锁：
+  - `autoflow gopass init`：建 age 根库（默认 `~/.local/share/gopass/stores/root`，普通目录、不带 git），口令在终端输入两次。已经有库时什么都不改。
+  - `autoflow gopass set <条目> [--field user|url|otpauth] [--force]`：值从终端（不回显、输两次）或管道读，不走命令行参数；改已有条目要 `--force`，其他行保留。
+  - `autoflow gopass import --all [--prefix autoflow/]` 把 autoflow pass / otp 的条目复制过去（密码第一行，user / url 行，OTP 写成 `otpauth:` 行）；`--secret <secret>=<条目>` 复制配置里 keychain / command / env 来源的值。已有条目默认跳过；先 `--dry-run` 给用户看。
+  - `autoflow gopass ls` 只列名字，不解密。
+  - 🔒 init、set、import 都要输入口令或秘密，Claude 的 Bash 没有终端：把命令给用户在自己的终端运行。`import` 会读出主密钥保护的明文（只在内存里），也要先说明再让用户执行。
+- 解锁（v0.9.0 起）：顶层 `gopass_key: <secret>` 指向保存 age 口令的 keychain / command / env 来源；没配置时，age 库且 gopass 的 agent 没开，就在 flow 开始前在终端询问。口令会立即校验，错了以退出码 2 结束、什么都不发送。不走 gopass 的 agent，也不走 pinentry。
+  - 既没 `gopass_key` 也没终端（Claude 的 Bash、IDE 里的 ProxyCommand、CI）时交给 gopass 自己：开了 agent 就用 agent，否则弹 pinentry。macOS 装了 pinentry-mac 会弹 GUI 窗口：别在 Claude 的 Bash 里触发这种读取，让用户配置 `gopass_key`。
+  - v0.8.0 只读：建库、加条目、解锁要用 `gopass` 命令（`gopass config age.agent-enabled true`、`gopass age agent unlock`）。
 - 验证用 `autoflow secrets check <名字>`（只显示长度）；`--dry-run` 不读库。
-- 从没运行过 gopass 的机器上，第一次读取会写出 `~/.config/gopass/config`，和 `gopass` 命令一样。容器镜像里没有 `gopass` 命令，库、配置和已解锁的 agent 要从容器外提供。
+- 从没运行过 gopass 的机器上，第一次读取会写出 `~/.config/gopass/config`，和 `gopass` 命令一样。容器里把库放在卷上：`-e GOPASS_HOMEDIR=/store/gopass -v autoflow-store:/store`，口令用 `gopass_key`（如 env 来源）。
 - 写法和平台差异见 autoflow 仓库 README 的「gopass」一节和 `examples/gopass.yaml`。
 
 ## 容器镜像（v0.5.2 起）
@@ -222,7 +229,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
 - 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库（v0.5.3 起）；入口是 `autoflow`（v0.5.3 起是先处理密钥库再启动 autoflow 的入口脚本，用法不变），以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.8.0 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.9.0 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
   - 密钥库（gnome-keyring）v0.5.3 起才有；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
@@ -286,6 +293,8 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 | lint 报 `when: expected bool, but got string` 之类（v0.8.0 起） | 表达式结果不是布尔值，例如 `when: 'params.host'`。改成显式比较 `params.host != ""` |
 | 某一步报 `when: register "x" has not been set`（v0.8.0 起） | `when` 读了一个没执行过（被跳过）的步骤的 register。改成先判断那一步的 `steps.<id>.outcome`，或让登记 register 的步骤总会执行 |
 | lint 报 `shell syntax error at line N, column M: ...`（v0.8.0 起） | 字符串形式的命令有 shell 语法错误（行列号从命令第一行算起）。修正语法，或改成数组形式；靠模板拼出引号、`fi` 等语法的命令也会报错，要改成数组形式 |
+| 读 gopass 条目报 `decrypt gopass entry ...: failed to decrypt`（v0.9.0 起） | age 库没拿到口令：配置 `gopass_key`，或让用户在终端里运行（会被询问）；用 agent 的话先 `gopass age agent unlock` |
+| 报 `the passphrase does not open the age identities in ...`（v0.9.0 起，退出码 2） | gopass 口令不对，flow 还没开始。让用户核对 `gopass_key` 指向的条目或重新输入；不要重试到锁死 |
 | lint 报 `needs cycle: edge between 'x' and 'y' would create a loop`（v0.8.0 起；之前是 `needs cycle: x -> y -> x`） | `needs` 成环，报的是闭合环的那条依赖。`ensure dependency cycle: ...` 同理，是 flow 之间通过 `ensure` 成环 |
 | `declared outputs not written to $AUTOFLOW_OUTPUT: x` | 命令没写出声明的键：检查是不是写到了 stdout（要 `>> "$AUTOFLOW_OUTPUT"`），或命令提前退出。只在部分情况下才有的值不要声明，或者总是写一个空值 `x=` |
 | lint 报 `uses step "x", which has not run yet` / `which it does not need` | 引用了后面才执行的步骤，或依赖图里没 `needs` 它。调整顺序或补上 `needs`，不要删掉引用绕过 |

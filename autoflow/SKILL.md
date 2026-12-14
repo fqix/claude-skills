@@ -1,12 +1,12 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，on_fail，sensitive）、对一组主机或集群批量执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器登录自己运维的 Web 系统并保存会话（browser step）、从自己的 IdP 获取 OAuth token、管理 TOTP 账号和密码（autoflow otp / pass：批量导入、主密钥加密、导出导入、存储文件 AUTOFLOW_STORE_FILE）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）获取 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要保存 / 导出 / 导入密码或在 flow 里用保存的用户名密码、要在容器或 CI 里运行或构建 autoflow 镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，on_fail，sensitive）、对一组主机或集群批量执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器登录自己运维的 Web 系统并保存会话（browser step）、从自己的 IdP 获取 OAuth token、管理 TOTP 账号和密码（autoflow otp / pass、gopass 库：批量导入、主密钥加密、导出导入、存储文件 AUTOFLOW_STORE_FILE）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）获取 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要保存 / 导出 / 导入密码或在 flow 里用保存的用户名密码、要在容器或 CI 里运行或构建镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
 ---
 
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.7.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.8.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.6.0 把命令行换成了 cobra，写命令时注意（旧版本不受影响）：
   - 长选项必须两个横线（`--dry-run`）；`-c`、`-p`、`-v` 是 `--config`、`--param`、`--verbose` 的短写。
   - 选项按命令归属：给了命令不用的选项会报 `unknown flag`（以前会被忽略），选项写在子命令之后（`autoflow otp list --json`）。
@@ -15,7 +15,7 @@ autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.co
 - v0.5.0 移除了后台会话保持（`keep` / `status` / `service` / `notify`），见下面「已移除：会话保持」。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
-- 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、`autoflow pass` 密码、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
+- 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、`autoflow pass` 密码、gopass 库（v0.8.0 起）、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
 - 完整字段见仓库 README 的「Configuration reference」一节，按场景写好的示例在 `examples/`（`examples/README.md` 有清单）。
 
 ## 执行已有 flow
@@ -142,6 +142,14 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 
 ## 编排进阶（依赖图 / 步骤间传值 / 失败分支 / on_fail / sensitive / handoff）
 
+- **条件（when）**：❗ v0.8.0 起 `when` 是 [expr](https://expr-lang.org) 表达式，不再是模板；写之前先 `autoflow version`，v0.7.x 及更早仍按模板写（`'{{eq .reg.x.rc 0}}'`，渲染结果为空、false、0、no 时跳过）。
+  - 结果必须是布尔值，按真值判断的要写成显式比较：`params.host != ""`，不是 `params.host`；`reg.x.rc == 0`，不是 `reg.x.rc`。
+  - 可读 `vars.<名>`、`params.<名>`、`reg.<名>.rc` / `.out`、`steps.<id>.outcome` / `.rc` / `.outputs.<键>`，`on_fail` 里还有 `fail.step` / `fail.error`；id 带 `-` 写 `steps["my-id"]`。名字要直接写出，不能计算（`reg[params.x]` 过不了 lint）。
+  - 常用运算符：`== != < <= > >=`、`&& || !`（或 `and or not`）、`contains`、`startsWith`、`endsWith`、`matches`（正则）、`in`。
+  - 读不到秘密：sensitive register 的 `.out`、敏感输出、`pass` 都读不到。读一个没执行过的步骤的 register 会报错（不会当成 `rc == 0`），即使它在 `||` 的另一侧。
+  - lint 会编译并检查类型、检查名字是否存在；在依赖图里，`when` 读到的步骤和 register 也必须在 `needs` 里。模板写法的 `when` 会被 lint 拒绝，报错里给出改写结果，照着改即可。
+  - `--dry-run` 只计算只读 `vars` / `params` 的 `when`，读了 `reg` / `steps` 的显示 ❓。
+
 - **依赖图（needs，v0.3.0 起）**：step 加 `id` 和 `needs: [id...]`，flow 就按依赖图执行。互不依赖的步骤并行（`max_parallel` 默认 4），出现失败立即取消其他步骤、再执行 `on_fail`。
   - 只有步骤之间真的互相独立时才用，例如多个集群 / 主机的只读检查；有先后关系的操作仍写成顺序步骤。
   - 步骤只能读取它（直接或间接）依赖的步骤的 register，lint 会检查；含 handoff / proxy 的 flow 不能用 needs。
@@ -149,14 +157,14 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 
 - **步骤间传值（outputs，v0.3.0 起）**：同 GitHub Actions 的 `$GITHUB_OUTPUT`。
   - 带 `id` 的 run / interact 步骤往 `$AUTOFLOW_OUTPUT` 追加 `key=value`（多行用 `key<<EOF` ... `EOF`），并在 `outputs: [key]` 里声明；后面用 `{{.steps.<id>.outputs.<key>}}` 读取。
-  - `{{.steps.<id>.outcome}}`（success / failure / cancelled / skipped）和 `.rc` 可用于 `when` 和 `on_fail`。
+  - `{{.steps.<id>.outcome}}`（success / failure / cancelled / skipped）和 `.rc` 可用于 `when` 和 `on_fail`；v0.8.0 起 `when` 里写 `steps.<id>.outcome == "failure"`。
   - 只需要一两个值时优先用 outputs，不要用 `register` 再在模板里切字符串。
   - 密码、token 放 `sensitive_outputs`，只能用 `send_reg: <id>.<key>` 发送；`$AUTOFLOW_OUTPUT` 是管道，不落盘。模板见 `examples/outputs.yaml`。
 
-- **失败后分支**：`ignore_error: true` 的 step 失败后流程继续，`register` 仍会记下失败时的 `rc` 和输出（v0.2.0 起）。后面的 step 用 `when: '{{ne .reg.<名字>.rc 0}}'` 只在失败时执行，用 `eq ... 0` 只在成功时执行。典型用法：先静默刷新 token，失败才走完整登录。
+- **失败后分支**：`ignore_error: true` 的 step 失败后流程继续，`register` 仍会记下失败时的 `rc` 和输出（v0.2.0 起）。后面的 step 用 `when: 'reg.<名字>.rc != 0'` 只在失败时执行，用 `when: 'reg.<名字>.rc == 0'` 只在成功时执行（v0.7.x 及更早写 `'{{ne .reg.<名字>.rc 0}}'` / `'{{eq .reg.<名字>.rc 0}}'`）。典型用法：先静默刷新 token，失败才走完整登录。
 
 - **on_fail**：flow 失败（包括执行后 check 仍不满足）时按顺序执行的清理步骤。
-  - 模板可用 `{{.fail.step}}` 和 `{{.fail.error}}`。
+  - 模板可用 `{{.fail.step}}` 和 `{{.fail.error}}`；v0.8.0 起 `when` 里写 `fail.step` / `fail.error`（例如 `when: 'fail.error contains "timeout"'`）。
   - 每步独立执行，失败只记 🟡；返回的仍是原错误；Ctrl-C 后也会执行。
   - 写修改类 flow 时，优先把回滚写进 `on_fail`。
 - **sensitive + send_reg**：用命令临时取到的值（一次性 token 等）不要写进模板。
@@ -181,7 +189,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 
 ## 浏览器登录（browser step）
 
-- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。v0.7.0 起还有 `select`（按 `value` 或 `label` 选下拉框选项）、`read`（把元素文字读成一个名字，同一步骤里用 `fill` 的 `from` 填回，声明成 `outputs` / `sensitive_outputs` 后传给后面的步骤；读到的值不进日志）、`frame`（进入 iframe，再写一个就进入它里面的 iframe，`frame: ''` 回到页面）、`window`（`new` 切到刚打开的新窗口，`{url: 正则}` 按地址选，`main` 切回），以及写在任意动作旁边的 `if: {read: 名字, match: 正则}`（读到的值匹配时才执行这个动作）。写法见 autoflow 仓库 README 的「Browser logins」一节，里面有一段完整的 Grafana 登录配置。`examples/authentication-test.yaml` 有 11 个对着公开练习站 Authentication Test 可以直接运行的例子（分页登录、慢响应、动态字段名、下拉框、页面上的验证码、安全问题、iframe、新窗口、TOTP 加会话复用），里面的密码和种子是对方公布的测试值，只作演示，真实的秘密仍然用密钥库来源。
+- 用途：自己或公司运维的 Web 系统（内部 Grafana、JumpServer Web、带 TOTP 的 SSO）。动作有 `goto`、`fill`（`text` / `send` / `send_reg`）、`click`、`press`、`wait_for`、`wait_url`，页面文字命中 `fail` 立即中止。v0.7.0 起还有 `select`（按 `value` 或 `label` 选下拉框选项）、`read`（把元素文字读成一个名字，同一步骤里用 `fill` 的 `from` 填回，声明成 `outputs` / `sensitive_outputs` 后传给后面的步骤；读到的值不进日志）、`frame`（进入 iframe，再写一个就进入它里面的 iframe，`frame: ''` 回到页面）、`window`（`new` 切到刚打开的新窗口，有好几个时取最先打开的那个，`{url: 正则}` 按地址选，`main` 切回），以及写在任意动作旁边的 `if: {read: 名字, match: 正则}`（读到的值匹配时才执行这个动作）。写法见 autoflow 仓库 README 的「Browser logins」一节，里面有一段完整的 Grafana 登录配置。`examples/authentication-test.yaml` 有 11 个对着公开练习站 Authentication Test 可以直接运行的例子（分页登录、慢响应、动态字段名、下拉框、页面上的验证码、安全问题、iframe、新窗口、TOTP 加会话复用），里面的密码和种子是对方公布的测试值，只作演示，真实的秘密仍然用密钥库来源。
 - 会话保存在 `~/.local/state/autoflow/browser/<state>.json`（0600，含 cookie，按密码对待）；配 `check.browser` 后只有会话失效才重新登录。同一个 flow 用于多个主机时，`state` 写成模板（如 `web-{{.params.host}}`），每个主机一份会话，否则会互相覆盖。
 - 首次使用要 `autoflow browser install`：会下载 Playwright 驱动和 Chromium（约 800 MB，Linux 实测：浏览器 681 MB + 驱动 135 MB，放在用户缓存目录）。这是下载操作，先告诉用户大小和位置，等批准；`autoflow browser status` 只读检查。
 - 写选择器前先只读看页面：可以用 Claude 的浏览器工具打开登录页，读出表单字段的 `name` / `id` / `autocomplete`，不要猜。调试时可临时加 `headed: true` 让用户看到窗口。
@@ -194,18 +202,27 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 
 没有钥匙串、也没有 Secret Service 的机器（容器、无桌面的服务器）上，用 `AUTOFLOW_STORE_FILE=<文件>` 让 OTP 账号和密码存进一个文件，代替系统密钥库。
 
-- 文件里只放密文：没有主密钥时拒绝写入（退出码 2，报 `a store file only holds encrypted entries`）；第一次带主密钥写入会记录这把密钥，之后每条命令都要它。主密钥的来源和规则同「OTP 主密钥」，Claude 同样不读、不设、不让用户贴进对话。
-- 只影响 `otp`、`pass` 两种来源和 `autoflow otp` / `autoflow pass` 命令；`keychain` 来源仍然读系统密钥库。不能和 `--keychain` 同时用。
+- 文件里只放密文：没有主密钥时拒绝写入（退出码 2，报 `a store file only holds encrypted entries`）；第一次带主密钥写入会记录这把密钥，之后每条命令都要它。v0.7.1 起，在终端里对一个还没有密钥的新文件执行写入命令（`otp add` / `otp import`、`pass add` / `pass gen` / `pass import`）而没给主密钥时，会提示输入两次（`OTP master key for the new store file`）；Claude 的 Bash 没有终端，仍然是退出码 2 的那条报错（实测），这时把命令给用户自己运行。主密钥的来源和规则同「OTP 主密钥」，Claude 同样不读、不设、不让用户贴进对话。
+- 只影响 `otp`、`pass` 两种来源和 `autoflow otp` / `autoflow pass` 命令；`keychain` 来源仍然读系统密钥库。不能和 `--keychain` 同时用。配置里给 `otp` / `pass` 条目写的 `keychain:` 也不会被用到，v0.7.1 起会提示 `the keychain <名字> named in the config is not used: AUTOFLOW_STORE_FILE is set`。
 - `autoflow otp key status` 会显示当前用的是哪个文件，排查「账号怎么不见了」时先看这一行：变量没带上就会回到系统密钥库。
 - 从钥匙串搬到文件：在有钥匙串的机器上 `autoflow pass export --out backup.json`（密文），再带同一把主密钥在目标机器上 `autoflow pass import backup.json`。导入会写入存储，先 `--dry-run` 给用户看。
 - 文件权限是 0600，里面的名字、签发方、用户名、URL 是明文：按敏感文件对待，不要 cat 到对话里，也不要提交进 Git。
+
+## gopass 来源（v0.8.0 起）
+
+- 配置：`{gopass: {name: work/vpn}}` 取条目密码（第一行），加 `field: user` 取「user: ...」这一行，加 `otp: true` 用条目里的种子算 TOTP 验证码（查找顺序同 `gopass otp`：`field` → `otpauth` 字段 → 正文里的 `otpauth://` 行 → `totp` 字段 → 密码本身；HOTP 会被拒绝）。`otp_key` 也可以指向 gopass 条目。
+- autoflow 内嵌 gopass 的 Go API，用 `gopass` 命令相同的配置、库和 agent，但只读：不写库、不提交、不推送。建库、加条目、解锁仍用 `gopass` 命令，这些是用户的操作，Claude 不代为创建条目或解锁。
+- 解锁靠 gopass 自己的 agent（GPG 库用 gpg-agent，age 库用 age agent，后者要先 `gopass config age.agent-enabled true`）。内嵌的 gopass 不会启动 agent：agent 没运行时每次读取都弹 pinentry；没有桌面的机器上让用户先在终端 `gopass age agent unlock`。
+- 验证用 `autoflow secrets check <名字>`（只显示长度）；`--dry-run` 不读库。
+- 从没运行过 gopass 的机器上，第一次读取会写出 `~/.config/gopass/config`，和 `gopass` 命令一样。容器镜像里没有 `gopass` 命令，库、配置和已解锁的 agent 要从容器外提供。
+- 写法和平台差异见 autoflow 仓库 README 的「gopass」一节和 `examples/gopass.yaml`。
 
 ## 容器镜像（v0.5.2 起）
 
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
 - 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库（v0.5.3 起）；入口是 `autoflow`（v0.5.3 起是先处理密钥库再启动 autoflow 的入口脚本，用法不变），以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.7.0 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.8.0 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
   - 密钥库（gnome-keyring）v0.5.3 起才有；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。
@@ -221,7 +238,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
   - 长时间运行的容器加 `--init`：autoflow 作为 1 号进程不回收孤儿进程。
 - 秘密的值不要写在命令行里（`-e VAR=值` 会进 shell 历史）：用不带值的 `-e VAR` 传递宿主机上已有的变量，或者用编排系统的 secret 注入（Kubernetes secret、CI 的 secret 变量）。
 - 自己构建用仓库根目录的 `Dockerfile`：`docker build -t autoflow --build-arg VERSION=$(git describe --tags --always) .`。构建环境访问不了 `proxy.golang.org` 时加 `--build-arg GOPROXY=direct` 或一个镜像代理地址；Google Cloud Shell 上的 `docker build` 就属于这种情况（实测）。
-- 按用户的全局规则，只构建镜像时用本机的 `container build`（`-t`、`--build-arg` 写法相同，见 `container-image` skill）；v0.7.0 及更早的源码用 `container build` 1.7.1 会报 `changes out of order`（实测），原因是 `.dockerignore` 里的 `scripts` 加 `!scripts/docker-entrypoint.sh`；之后的 main 已把它改成 `scripts/*`，旧源码照此改一行就能构建。要用 docker 试运行的，连构建一起放到 Google Cloud Shell 里做（见 `cloud-shell` skill）。不要手动往任何仓库推镜像。镜像的发布由 autoflow 仓库的 `Image` 工作流完成：推送到 main 发布 `:main`，推送 `v*` tag 发布带版本号的标签和 `:latest`。
+- 按用户的全局规则，只构建镜像时用本机的 `container build`（`-t`、`--build-arg` 写法相同，见 `container-image` skill）；v0.7.0 及更早的源码用 `container build` 1.7.1 会报 `changes out of order`（实测），原因是 `.dockerignore` 里的 `scripts` 加 `!scripts/docker-entrypoint.sh`；v0.7.1 起已改成 `scripts/*`，旧源码照此改一行就能构建。要用 docker 试运行的，连构建一起放到 Google Cloud Shell 里做（见 `cloud-shell` skill）。不要手动往任何仓库推镜像。镜像的发布由 autoflow 仓库的 `Image` 工作流完成：推送到 main 发布 `:main`，推送 `v*` tag 发布带版本号的标签和 `:latest`。
 
 ## 新增或修改 flow
 
@@ -230,7 +247,7 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
    - 如果是修改类操作，说明作用对象。
 2. 写到 `~/.config/autoflow/<序号>-<主题>.yaml`，建议一个主题一个文件。改已有文件前，先把它备份到 scratchpad。
 3. 按下面的安全默认值写：
-   - 命令优先用**数组形式**（`run: [prog, arg]`），不经过 shell，不用处理转义。必须用字符串形式时，拼接参数要用 `{{quote .params.x}}`。
+   - 命令优先用**数组形式**（`run: [prog, arg]`），不经过 shell，不用处理转义。必须用字符串形式时，拼接参数要用 `{{quote .params.x}}`。v0.8.0 起 lint 会按 bash 语法检查字符串形式的命令（包括 `check.run`、`on_fail` 和 `command` 来源），执行时仍用 `/bin/sh -c`，所以不要写只有 bash 才支持的语法（如 `[[ ]]`）。
    - 每个 `answers` 都要写得足够具体，并且保留 `max: 1`（默认值）。确实会重复出现的提示才放宽 `max`。
    - 一定要写 `fail` 规则，匹配「密码错误 / 被拒绝 / 账号锁定」等输出：命中后立即中止，也不会重试。
    - 会把凭据发给远程主机的 flow，要加 `params.allow` 白名单；如果走 ssh，还要加 `guards: [{ssh_direct: ...}]`。
@@ -264,7 +281,12 @@ v0.5.0 移除了 `autoflow keep` / `status` / `service`（及别名 `launchd`）
 | 提示出现了，但没有应答 | 同上；或者提示前有终端控制序列。autoflow 匹配的是原始输出，控制序列只在转发时去掉，正则不要依赖行首 `^` |
 | `secrets check` 报 cotp 输出不是纯数字 | issuer / label 匹配到了多个账号，或者一个都没匹配到；cotp 的 `extract` 是整串通配匹配 |
 | guard `ssh_direct` 拒绝 | 目标配置了 ProxyJump / ProxyCommand。确认要连的确实是目标主机后再改 ssh 配置；不要删掉 guard |
-| 输出里出现 `******` | 正常现象：已发送的秘密（包括终端回显）都会被屏蔽 |
+| 输出里出现 `******` | 正常现象：已发送的秘密（包括终端回显）都会被屏蔽。v0.7.0 的浏览器步骤如果 `read` 到的值短于 4 个字节，报错文本里相同的字符也会被打成 `******`（例如超时毫秒数里的数字）；v0.7.1 起只在这个值单独出现时才屏蔽 |
+| lint 报 `when is an expression, not a template; write it as: ...`（v0.8.0 起） | `when` 还是模板写法。按报错给出的改写替换；没给出改写时，去掉 `{{ }}` 和字段前的 `.`，写成显式比较 |
+| lint 报 `when: expected bool, but got string` 之类（v0.8.0 起） | 表达式结果不是布尔值，例如 `when: 'params.host'`。改成显式比较 `params.host != ""` |
+| 某一步报 `when: register "x" has not been set`（v0.8.0 起） | `when` 读了一个没执行过（被跳过）的步骤的 register。改成先判断那一步的 `steps.<id>.outcome`，或让登记 register 的步骤总会执行 |
+| lint 报 `shell syntax error at line N, column M: ...`（v0.8.0 起） | 字符串形式的命令有 shell 语法错误（行列号从命令第一行算起）。修正语法，或改成数组形式；靠模板拼出引号、`fi` 等语法的命令也会报错，要改成数组形式 |
+| lint 报 `needs cycle: edge between 'x' and 'y' would create a loop`（v0.8.0 起；之前是 `needs cycle: x -> y -> x`） | `needs` 成环，报的是闭合环的那条依赖。`ensure dependency cycle: ...` 同理，是 flow 之间通过 `ensure` 成环 |
 | `declared outputs not written to $AUTOFLOW_OUTPUT: x` | 命令没写出声明的键：检查是不是写到了 stdout（要 `>> "$AUTOFLOW_OUTPUT"`），或命令提前退出。只在部分情况下才有的值不要声明，或者总是写一个空值 `x=` |
 | lint 报 `uses step "x", which has not run yet` / `which it does not need` | 引用了后面才执行的步骤，或依赖图里没 `needs` 它。调整顺序或补上 `needs`，不要删掉引用绕过 |
 | `the OTP accounts and passwords are protected by a master key`（v0.5.x 是 `the OTP accounts are protected ...`） | 账号和密码已用主密钥加密，而当前环境拿不到密钥（Claude 的 Bash 没有终端可以提示）。让用户在自己的终端运行同一条命令；不要绕过，见「OTP 主密钥」。如果这条报错出现在 flow 的某一步里（v0.5.0，退出码 1），说明登录已经开始过：**不要重试**，并告诉用户这算一次失败的登录尝试 |

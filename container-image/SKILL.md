@@ -11,7 +11,7 @@ description: 查看、复制、同步、离线搬运和构建容器镜像（Dock
 - 构建镜像、在本机跑容器用 podman（见「构建和试运行」），不在本机装 docker。别人给的 `docker build / run / push / save` 命令换成同名的 `podman` 子命令，参数基本相同；`podman build` 没有 `--progress`，照搬时去掉。
 - 用某个工具前先 `command -v <工具>` 确认它在不在；机器上的工具可能已经和这里写的不一样。
 - 别人给的命令用的是 crane 时不用为此装它，换成 skopeo 的等价写法：`crane ls` → `skopeo list-tags`，`crane manifest` → `skopeo inspect --raw`，`crane digest` → `skopeo inspect --raw … | skopeo manifest-digest /dev/stdin`，`crane config` → `skopeo inspect --config`，`crane copy` → `skopeo copy --all --preserve-digests`。
-- 下面 skopeo 的命令在 skopeo 1.25.2 上、podman 的命令在 podman 6.2.1 上实测过；kind、ctr、crictl、nerdctl 的命令在本机没有实测，执行前先看 `<工具> <子命令> --help` 核对参数。
+- 下面 skopeo 的命令在 skopeo 1.25.2 上、podman 的命令在 podman 6.2.1 上实测过，kind 0.33.0 实测过 `kind create cluster` 和不带 `--name` 的 `kind load image-archive`；ctr、crictl、nerdctl 的命令和 kind 的其他选项在本机没有实测，执行前先看 `<工具> <子命令> --help` 核对参数。
 
 ## 先分清是读还是写
 
@@ -174,10 +174,12 @@ podman load -i /path/app.tar                                               # 反
 
 - **kind**（本地集群，可直接做）：
   ```bash
-  kind load image-archive /path/app.tar --name <集群名>      # 配合 skopeo 或 podman save 导出的 docker-archive
-  kind load docker-image <镜像名:tag> --name <集群名>        # 镜像已在 podman 里时
+  podman save -o /path/app.tar <镜像名:tag>                 # 镜像在 podman 里时先导出；也可以用 skopeo 导出 docker-archive
+  kind load image-archive /path/app.tar --name <集群名>
+  podman exec <集群名>-control-plane crictl images | grep <镜像名>   # 确认节点上有了
   ```
-  - 本机没有 docker，kind 会自动改用 podman 作为节点的运行环境（实测 `kind get clusters` 打印 `enabling experimental podman provider`），节点就是 podman 虚拟机里的容器。这两条 `kind load` 在 podman 下没有实测。
+  - 本机没有 docker，kind 会自动改用 podman 作为节点的运行环境（打印 `enabling experimental podman provider`），节点就是 podman 虚拟机里的容器，名字是 `<集群名>-control-plane` 这样的格式（实测）。
+  - ❗ 不要用 `kind load docker-image`：它不管当前用的是哪个 provider，都写死调用 `docker image inspect` 和 `docker save`（kind v0.33.0 源码 `pkg/cmd/kind/load/docker-image/docker-image.go`）。本机没有 docker，镜像明明在 podman 里，它也报 `image: "<镜像>" not present locally`（实测）。先 `podman save`，再用 `image-archive` 导入（实测可用）。
   - `--nodes` 可以只装到部分节点。集群节点的架构跟本机一致（arm64），导出时 `--override-arch` 要选对；podman 里的清单列表 `podman save` 出来本来就是 arm64。
 - **containerd 节点**（未在本机实测；在远程节点上执行属于修改，先批准）：
   ```bash

@@ -1,0 +1,45 @@
+# envs skill 的环境清单示例。复制到 ~/.config/envs/envs.toml 再填写：
+#   mkdir -p ~/.config/envs && cp envs.example.toml ~/.config/envs/envs.toml
+# 真实清单里有内网主机名、namespace 等，放在仓库外，不要提交到任何仓库。
+
+# 可选：versions / diff 默认只看名字匹配这个正则的 Deployment；不写就是全部。
+filter = "^myapp-"
+
+# 可选：本机代码仓库的根目录。diff 发现 tag 不同、且 tag 以 -<短提交号> 结尾时，
+# 到 <repo_root>/<Deployment 名> 这个仓库里判断谁落后、差哪些提交。
+repo_root = "~/code"
+
+# 每个环境一个 [[envs]]。id 和 namespace 必填；ssh、kubeconfig、context 至少写一个。
+
+[[envs]]
+id = "dev"
+description = "开发环境，推送后自动部署"   # 写清楚是哪套环境、怎么更新，选环境时靠它
+ssh = "jms-dev"                 # ~/.ssh/config 里的别名：kubectl 要先 ssh 到这台主机上执行
+context = "dev-cluster"         # 可选；经 ssh 时是远端主机上的 context
+namespace = "myapp-dev"
+login = "jumpserver skill：autoflow check jms -p host=jms-dev，不满足再 autoflow run jms -p host=jms-dev"
+db = "execute_sql_dev"          # 可选；这个环境对应的 DBHub 工具名
+
+# 可选：这个环境里的组件（MQ、Redis 等中间件），每个一个 [[envs.components]]，跟在所属环境后面。
+# id 和 type 必填。不写密码：凭据只在 access 里写来源（哪个 Secret、哪个密码库条目）。
+[[envs.components]]
+id = "kafka"
+type = "kafka"
+address = "kafka-0.kafka-headless.middleware.svc.cluster.local:9092"
+description = "业务消息；订单 topic 是 order-events，消费组 order-service"
+access = "只能在集群内访问、PLAINTEXT；用临时 Pod 探测，镜像 registry.example.com/bitnami/kafka:3.7.0"
+
+[[envs.components]]
+id = "redis"
+type = "redis"
+address = "redis-master.middleware.svc.cluster.local:6379"
+description = "缓存和分布式锁，业务用 db 0"
+access = "只能在集群内访问；密码在 Secret middleware/redis 的 redis-password"
+
+[[envs]]
+id = "staging"
+description = "预发环境，手动发布，常落后 dev"
+kubeconfig = "~/.kube/staging.yaml"   # 本机 kubectl 直接访问；不能和 ssh 同时写
+namespace = "myapp-staging"
+login = "teleport skill：autoflow check teleport，不满足再 autoflow run teleport"
+db = "execute_sql_staging"

@@ -8,6 +8,7 @@
 | [teleport](teleport/) | 自动完成 Teleport（`tsh login`）的 MFA 登录，排查 kubectl 经 Teleport 访问集群的问题；底层调用 autoflow |
 | [jumpserver](jumpserver/) | 自动完成 JumpServer SSH 的 MFA 登录并复用连接；底层调用 autoflow |
 | [dbhub](dbhub/) | 通过 [DBHub](https://github.com/bytebase/dbhub) MCP 安全查库（选源、先看结构、只读、控制行数、UTC 时区），以及管理 `dbhub.toml` 数据源 |
+| [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本、对比两个环境的镜像并列出相差的提交 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
 | [cloud-shell](cloud-shell/) | 把用 docker 运行容器、装包试验等测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
@@ -187,6 +188,21 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - `dbhub-info.py`：只读概览数据源、工具名（`execute_sql_<id>` 等）、只读 / `max_rows`，并提示风险。不输出密码。
 - DBHub v2.1.0 中，`execute_sql` 不写 `readonly = true` 时**默认可写**；没有声明任何 `[[tools]]` 的数据源也会得到可写的 `execute_sql`。建议为每个源显式声明只读工具。
 - 配置支持 `${VAR}` 引用环境变量。`dbhub-launch.sh` 作为 MCP 的启动命令，会从钥匙串（service=`dbhub`，account=变量名）取值注入，这样配置文件里不用再写明文密码。
+
+## envs
+
+### 依赖
+
+- Python ≥ 3.11（`envs.py` 用标准库 `tomllib`）、`kubectl`、`git`
+- 环境清单 `~/.config/envs/envs.toml`，参照 [envs/envs.example.toml](envs/envs.example.toml) 新建；里面是内网主机名、namespace 等，放在仓库外，不入库
+
+### 要点
+
+- 形式上和 dbhub 一样：清单里每个 `[[envs]]` 是一套环境，`description` 写清楚是哪套环境，Claude 按环境名选，不凭印象拼主机和 namespace
+- 环境里的组件（Kafka、RabbitMQ、Redis 等）写成 `[[envs.components]]`：类型、地址、用途、访问方式；不写密码，只写凭据在哪里
+- 接入方式有两种：本机 `kubeconfig` / `context`，或者 `ssh` 到跳板机上执行 kubectl（JumpServer 后面的集群）；登录失效时按清单里的 `login` 走 `teleport` / `jumpserver` skill
+- `envs.py` 对集群只执行 `kubectl get`。`diff` 按 Deployment 名对齐两个环境、比较镜像 tag；tag 以 `-<短提交号>` 结尾且本机有同名仓库时，列出谁落后、差哪些提交
+- 不提供包装 kubectl 的命令：变更要原样写出完整命令，这样批准规则和 `guard.py` 才看得到
 
 ## cloud-shell
 

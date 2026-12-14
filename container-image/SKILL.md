@@ -1,25 +1,26 @@
 ---
 name: container-image
-description: 查看、复制、同步、离线搬运和构建容器镜像（Docker / OCI），以及把镜像送进 containerd、kind 或 Kubernetes 节点：用 skopeo 不拉取就查看镜像（有哪些 tag、digest、支持哪些平台、多大、入口和用户）、在仓库之间复制或批量同步（skopeo copy / sync，多架构、保持 digest）、导出成 tar 带进离线环境、登录私有仓库；用 Apple 的 container build 多架构构建和 Dockerfile 写法；用 ctr / crictl / nerdctl / kind load 导入镜像；排查 ImagePullBackOff、manifest unknown、no matching manifest、exec format error、unauthorized、x509、toomanyrequests。凡是提到镜像、image、tag、digest、manifest、多架构、镜像仓库（Harbor、ghcr、registry）、skopeo、crane、docker pull / push / save / load / build、container build、镜像同步 / 迁移 / 离线包、Pod 拉不到镜像，或想确认某个镜像有没有 arm64、有多大、是不是同一个版本，都应使用，即使用户没有说出具体工具。
+description: 查看、复制、同步、离线搬运和构建容器镜像（Docker / OCI），以及把镜像送进 containerd、kind 或 Kubernetes 节点：用 skopeo 不拉取就查看镜像（有哪些 tag、digest、支持哪些平台、多大、入口和用户）、在仓库之间复制或批量同步（skopeo copy / sync，多架构、保持 digest）、导出成 tar 带进离线环境、登录私有仓库；用 podman 构建（多架构清单列表）、在本机试运行容器和 Dockerfile 写法；用 ctr / crictl / nerdctl / kind load 导入镜像；排查 ImagePullBackOff、manifest unknown、no matching manifest、exec format error、unauthorized、x509、toomanyrequests。凡是提到镜像、image、tag、digest、manifest、多架构、镜像仓库（Harbor、ghcr、registry）、skopeo、crane、podman、docker pull / push / save / load / build / run、镜像同步 / 迁移 / 离线包、Pod 拉不到镜像、要在本机跑一个容器试试，或想确认某个镜像有没有 arm64、有多大、是不是同一个版本，都应使用，即使用户没有说出具体工具。
 ---
 
 # 容器镜像
 
-本机（macOS arm64）实测装了 `skopeo`、`kind` 和 Apple 的 `container`，没有 docker、crane、ctr、crictl、nerdctl。所以：
+本机（macOS arm64）实测装了 `skopeo`、`kind` 和 `podman`，没有 docker、crane、ctr、crictl、nerdctl。所以：
 
 - 查看、复制、同步、导出镜像用 skopeo，它不需要守护进程，也不需要先把镜像拉到本地。
-- 构建镜像用 Apple 原生的 `container build`（见「构建」），不在本机装 docker。
+- 构建镜像、在本机跑容器用 podman（见「构建和试运行」），不在本机装 docker。别人给的 `docker build / run / push / save` 命令换成同名的 `podman` 子命令，参数基本相同；`podman build` 没有 `--progress`，照搬时去掉。
 - 用某个工具前先 `command -v <工具>` 确认它在不在；机器上的工具可能已经和这里写的不一样。
 - 别人给的命令用的是 crane 时不用为此装它，换成 skopeo 的等价写法：`crane ls` → `skopeo list-tags`，`crane manifest` → `skopeo inspect --raw`，`crane digest` → `skopeo inspect --raw … | skopeo manifest-digest /dev/stdin`，`crane config` → `skopeo inspect --config`，`crane copy` → `skopeo copy --all --preserve-digests`。
-- 下面 skopeo 和 kind 的命令在 skopeo 1.25.2 上实测过；docker、ctr、crictl、nerdctl 的命令本机没法实测，执行前先看 `<工具> <子命令> --help` 核对参数。
+- 下面 skopeo 的命令在 skopeo 1.25.2 上、podman 的命令在 podman 6.2.1 上实测过；kind、ctr、crictl、nerdctl 的命令在本机没有实测，执行前先看 `<工具> <子命令> --help` 核对参数。
 
 ## 先分清是读还是写
 
 | 类型 | 例子 | 怎么做 |
 |---|---|---|
 | 只读 | `skopeo inspect` / `list-tags` / `manifest-digest`、`crictl images`、`kubectl describe pod` | 直接执行 |
-| 下载到本机 | `skopeo copy docker://… docker-archive:…` | 先算出大小（见「查看镜像」），告诉用户大小和存放位置；推理 / 训练镜像常常十几 GB，先问再下 |
-| 写镜像仓库 | `skopeo copy` / `sync` 的目标是 `docker://…`、`docker push`、给已有 tag 重新指向 | 先给用户看完整命令、源和目标，等批准。覆盖已有 tag 会改变所有引用它的部署，要特别说明 |
+| 下载到本机 | `skopeo copy docker://… docker-archive:…`、`podman pull` | 先算出大小（见「查看镜像」），告诉用户大小和存放位置；推理 / 训练镜像常常十几 GB，先问再下 |
+| 本机构建、试运行 | `podman build`、`podman run --rm` | 直接执行，规则见「构建和试运行」 |
+| 写镜像仓库 | `skopeo copy` / `sync` 的目标是 `docker://…`、`podman push` / `podman manifest push`、给已有 tag 重新指向 | 先给用户看完整命令、源和目标，等批准。覆盖已有 tag 会改变所有引用它的部署，要特别说明 |
 | 删除 | `skopeo delete docker://…`、在仓库里删 tag / 版本 | 必须先问；说明删的是哪个 digest、哪些 tag 指向它、能不能恢复 |
 | 改节点或集群 | 在节点上 `ctr images import`、建 `imagePullSecrets` | kind 集群可以直接做；其他集群和通过 ssh 改远程节点，按全局规则先批准 |
 
@@ -81,10 +82,11 @@ skopeo 的源和目标都是「传输方式:位置」，常用的几种：
 | 写法 | 是什么 | 用途 |
 |---|---|---|
 | `docker://<镜像>` | 镜像仓库 | 最常用 |
-| `docker-archive:<文件>.tar:<镜像名:tag>` | `docker save` 格式的 tar | `docker load`、`ctr images import`、`kind load image-archive` 都认；只能放单个平台 |
-| `oci-archive:<文件>.tar:<tag>` | OCI 布局的 tar | 可以配合 `--all` 放多架构（未在本机实测） |
+| `docker-archive:<文件>.tar:<镜像名:tag>` | `docker save` 格式的 tar | `podman load`、`docker load`、`ctr images import`、`kind load image-archive` 都认；只能放单个平台 |
+| `oci-archive:<文件>.tar:<tag>` | OCI 布局的 tar | 配合 `--all` 放多架构（实测） |
 | `oci:<目录>:<tag>` / `dir:<目录>` | 目录形式 | 调试、逐层查看 |
-| `docker-daemon:<镜像名:tag>` | 本机 docker 守护进程 | 有 docker 的机器上直接进出本地镜像 |
+
+本机的 skopeo 读不到 podman 的镜像库：它在 `podman machine` 虚拟机里，`containers-storage:` 只在虚拟机内可用。podman 的镜像和本机之间用归档文件或临时 registry 交换，见「构建和试运行」。
 
 ```bash
 skopeo copy --override-os linux --override-arch amd64 docker://<镜像> docker-archive:/path/app.tar:<镜像名:tag>
@@ -97,47 +99,65 @@ shasum -a 256 /path/app.tar                                                     
 
 ## 登录私有仓库
 
-- `skopeo login <仓库>` 会在终端上问用户名和密码，登录信息写进凭据文件：Linux 默认是 `${XDG_RUNTIME_DIR}/containers/auth.json`，其他平台见 `containers-auth.json(5)`；可以用 `--authfile` 或环境变量 `REGISTRY_AUTH_FILE` 指定。
+- `skopeo login <仓库>` 会在终端上问用户名和密码，登录信息写进凭据文件：Linux 默认是 `${XDG_RUNTIME_DIR}/containers/auth.json`，macOS 是 `~/.config/containers/auth.json`；可以用 `--authfile` 或环境变量 `REGISTRY_AUTH_FILE` 指定。
+- `podman login` 写的是同一个文件（macOS 上实测：`podman login` 之后 `skopeo login --get-login` 能读到，`podman logout` 后两边都没了），所以登一次，skopeo 和 podman 都能用。
 - `skopeo login --get-login <仓库>` 只读凭据文件：能说明「存没存登录」，不能说明仓库还认不认。没登录时输出 `Error: not logged into <仓库>` 并返回 1。
 - 密码不经过对话、不进命令行：
   - 不要用 `--creds 用户:密码`、`--src-creds`、`--dest-creds`、`skopeo login -p`，它们会出现在进程列表和 shell 历史里。
-  - 让用户自己在终端运行 `skopeo login <仓库>`；或者用 autoflow 的 flow 自动登录，密码由 `autoflow pass` 保管（`examples/skopeo.yaml`）。
+  - 同样不要用 `podman login -p`、`podman push --creds`。
+  - 让用户自己在终端运行 `skopeo login <仓库>`（或 `podman login <仓库>`）；或者用 autoflow 的 flow 自动登录，密码由 `autoflow pass` 保管（`examples/skopeo.yaml`）。
 - 给集群配拉取凭据时同样不要用 `kubectl create secret docker-registry --docker-password=…`（密码进参数）。用已有的凭据文件：
   ```bash
   kubectl --context <ctx> -n <ns> create secret generic regcred --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson=<凭据文件>
   ```
   这是集群变更，非 kind 集群先批准；`imagePullSecrets` 只在它所在的 namespace 生效。
 
-## 构建
+## 构建和试运行
 
-本机用 Apple 原生的 `container` 命令构建（实测 1.7.1，macOS arm64；底层是 BuildKit，Dockerfile 写法不变）。不需要 docker，也不用为了构建去 Cloud Shell。
-
-```bash
-container system status                                   # 服务要在运行；没起来时 container system start（先告诉用户）
-container build --progress plain -t <仓库>/<路径>:<tag> --platform linux/amd64,linux/arm64 .
-container image list                                      # DIGEST 列是清单列表 digest 的前 12 位
-container image inspect <镜像> | jq '[.[0].variants[] | "\(.platform.os)/\(.platform.architecture)"]'   # 构建出了哪些平台
-```
-
-- ❗ 不要加 `-q`：实测在非终端下（Claude 的 Bash 就是）`container build -q` 会一直卡住不退出。用 `--progress plain`，它同时满足持续输出进度的要求。
-- 不写 `--platform` 时只构建本机架构 `linux/arm64`。集群节点是 amd64 时必须显式写；多个平台用逗号分隔或重复 `--platform`，两种写法实测都得到多架构镜像。
-- 构建由一个叫 `buildkit` 的 builder 容器执行，首次构建会自动启动它，默认 2 CPU / 2 GB。大镜像或编译重的构建用 `-c <核数> -m <内存>` 调大；用完可以 `container builder stop` 释放资源。
-- 其他常用选项：`-f <Dockerfile>`、`--target <阶段>`、`--build-arg k=v`、`--no-cache`、`--pull`、`--secret id=<名字>,src=<文件>`（配合 Dockerfile 里的 `--mount=type=secret`）。完整列表看 `container build --help`。
-- ❗ `.dockerignore` 里不要写「排除整个目录再取反」（`scripts` 加 `!scripts/entry.sh`）：实测构建会在 `load build context` 失败，报 `changes out of order`。把排除写成 `scripts/*` 再取反就能通过，docker 下两种写法等价。
-- 跨架构的 `RUN` 步骤靠模拟执行，速度未实测。能交叉编译的语言（Go）让构建阶段跑在本机架构上：`FROM --platform=$BUILDPLATFORM golang:… AS build`，再用 `ARG TARGETOS TARGETARCH` 传给 `GOOS` / `GOARCH`。
-
-构建出来的镜像在 `container` 自己的镜像库里，往外送有两条路：
+本机用 podman 构建和运行容器（实测 6.2.1，macOS arm64）。容器实际跑在 `podman machine` 虚拟机里（Fedora，arm64，rootful，4 CPU / 7.5 GB），本机的 `podman` 是连到它的远程客户端；构建底层是 buildah，Dockerfile 写法和 docker 相同。不需要 docker，也不用为了构建或试运行去 Cloud Shell。
 
 ```bash
-container image save -o /path/app.tar <镜像>                                    # OCI 归档，多架构一起导出
-skopeo inspect --raw oci-archive:/path/app.tar | skopeo manifest-digest /dev/stdin   # 应与 container image list 的 DIGEST 一致
-skopeo copy --all --preserve-digests oci-archive:/path/app.tar docker://<仓库>/<路径>:<tag>
-container image push <仓库>/<路径>:<tag>                                        # 或直接推送；--platform 可以只推部分平台
+podman machine list                     # LAST UP 应为 Currently running；没起来时 podman machine start（先告诉用户）
+podman build -t <仓库>/<路径>:<tag> .     # 单架构：本机的 linux/arm64
+podman build --platform linux/amd64,linux/arm64 --manifest <仓库>/<路径>:<tag> .   # 多架构：产物是本地的清单列表
+podman manifest inspect <仓库>/<路径>:<tag> | jq -r '.manifests[] | "\(.platform.os)/\(.platform.architecture)  \(.digest)"'   # 构建出了哪些平台
+podman run --rm --platform linux/amd64 <镜像> <命令>   # 试运行指定平台
 ```
 
-- 推送是写仓库，先批准。`container image push` 用的是 `container registry login <仓库>` 的登录（和 skopeo 的凭据文件是两套），同样让用户自己在终端登录，不要把密码写进参数。
-- `container image save` 导出的是 OCI 归档，实测 skopeo 能按 `oci-archive:` 读出两个平台，digest 与构建时一致。要给 `kind load image-archive` 或 `docker load` 用时，再用 skopeo 转成单平台的 `docker-archive`（见「导出成文件」）。
-- 只有在需要干净的 Linux 环境、或要用 docker 特有功能时才去 Cloud Shell（`cloud-shell` skill）；那里的约束照旧：不创建付费资源，不往 GCR / Artifact Registry 推镜像。
+- 多个平台时用 `--manifest`，把各平台镜像汇进一个清单列表；不写 `--platform` 只构建 `linux/arm64`（`--help` 里显示的默认值 `darwin/arm64/v8` 是客户端的平台，不是实际构建的）。集群节点是 amd64 时必须显式写。
+- `podman build` 没有 `--progress` 选项，默认就逐步打印 `[linux/amd64] STEP 3/5: …`，满足持续输出进度的要求；不要加 `-q`（实测能正常退出，但只打印镜像 ID，看不到进度）。
+- 跨架构的 `RUN` 和 `podman run --platform linux/amd64` 靠虚拟机里注册的 qemu-user 模拟执行，实测可用：一个 alpine 小镜像两个平台一起构建约 20 秒，但编译重的步骤会慢得多。能交叉编译的语言（Go）让构建阶段跑在本机架构上：`FROM --platform=$BUILDPLATFORM golang:… AS build`，再用 `ARG TARGETOS TARGETARCH` 传给 `GOOS` / `GOARCH`。
+- ❗ 多平台构建会把每个平台的基础镜像都拉进来，本地同名的 tag（如 `alpine:3.21`）最后指向最后拉的那个平台。之后不带 `--platform` 地 `podman run` 它，会以模拟方式跑 amd64，只给一行 `WARNING: image platform (linux/amd64) does not match the expected platform (linux/arm64)`。在意架构时显式写 `--platform`。
+- 其他常用选项：`-f <Dockerfile>`、`--target <阶段>`、`--build-arg k=v`、`--no-cache`、`--pull`、`--jobs <n>`（并行构建互不依赖的阶段）、`--secret id=<名字>,src=<文件>`（配合 Dockerfile 里的 `--mount=type=secret`）。完整列表看 `podman build --help`。
+- 虚拟机的资源（`podman machine set --cpus / --memory`，要先停机）和虚拟机本身的启停、删除都会影响用户其他容器：改之前先问用户。
+
+试运行容器可以直接做，但要守住几条：
+
+- 用 `--rm`；要后台跑（`-d`）时起个 `--name`，用完 `podman stop` 掉。清理只删本次自己建的容器和镜像，不跑 `podman system prune` 或 `podman image prune` 这类会波及用户其他镜像的命令。
+- 虚拟机把本机的 `/Users`、`/private`、`/var/folders` 以可读写方式挂了进去，所以 `-v` 挂的本机目录容器能真的改到。只挂需要的目录，能只读就加 `:ro`；不要挂 `$HOME`、`~/.ssh`、`~/.kube`、`~/.config` 这类凭据目录，也不要把凭据通过 `-e` 传进容器。
+- 来源不明的镜像或脚本、要原生 x86_64（模拟太慢或行为不一致）、或必须是一台完全干净的机器时，才放到 Cloud Shell（`cloud-shell` skill）。
+- `-p` 发布端口时写成 `-p 127.0.0.1:<本机端口>:<容器端口>`：不写 IP 会在本机所有网卡上监听，局域网里的机器也能连进来。避开 5000：macOS 的「隔空播放接收器」（ControlCenter）在本机监听它，实测访问 `localhost:5000` 拿到的是它返回的 403。
+
+构建出来的镜像在虚拟机的镜像库里，往外送：
+
+```bash
+podman manifest push --all <仓库>/<路径>:<tag> docker://<仓库>/<路径>:<tag>   # 推多架构清单列表（写仓库，先批准）
+podman push <仓库>/<路径>:<tag>                                            # 推单架构镜像（写仓库，先批准）
+podman save -o /path/app.tar <镜像名:tag>                                   # docker-archive，单个平台，归档里保留镜像名
+podman load -i /path/app.tar                                               # 反方向：把归档导进 podman
+```
+
+- ❗ `podman manifest push` 会重新压缩各层，推送后每个平台的 digest 和本地 `podman manifest inspect` 看到的不一样（实测）。推完以目标仓库为准：用「查看镜像」里的 skopeo 命令读 digest，再交给部署清单。
+- 推送用的是 `podman login` 的登录，和 skopeo 共用一个凭据文件（见「登录私有仓库」）。
+- `podman save` 只导出单个平台：对清单列表的 tag 导出的是本机平台 arm64（实测；`--format oci-archive` 也一样）。要 amd64 的归档，单独按 `--platform linux/amd64 -t <名字:tag>` 构建一次再 `podman save`（构建缓存会复用）。归档里的镜像名在 `tar -xOf app.tar manifest.json` 的 `RepoTags` 里；`skopeo inspect docker-archive:…` 的 `RepoTags` 总是空，不能用它判断。
+- `podman manifest push` 只认 `docker://` 目标（报 `only docker transport is supported`）。要多架构的离线归档，借一个本机临时 registry 中转（实测，digest 两边一致）：
+  ```bash
+  podman run -d --rm --name tmpreg -p 127.0.0.1:5055:5000 docker.io/library/registry:2
+  podman manifest push --all --tls-verify=false <清单列表> docker://localhost:5055/<名字>:<tag>
+  skopeo copy --all --preserve-digests --src-tls-verify=false docker://localhost:5055/<名字>:<tag> oci-archive:/path/app.tar:<名字>:<tag>
+  podman stop tmpreg
+  ```
+  这里关 TLS 校验只因为目标是本机刚起的临时 registry，别处不照搬。
 
 写 Dockerfile 时：
 
@@ -154,10 +174,11 @@ container image push <仓库>/<路径>:<tag>                                    
 
 - **kind**（本地集群，可直接做）：
   ```bash
-  kind load image-archive /path/app.tar --name <集群名>      # 配合上面 docker-archive 导出的 tar，不需要本机有这个镜像
-  kind load docker-image <镜像名:tag> --name <集群名>        # 镜像已在本机 docker 里时
+  kind load image-archive /path/app.tar --name <集群名>      # 配合 skopeo 或 podman save 导出的 docker-archive
+  kind load docker-image <镜像名:tag> --name <集群名>        # 镜像已在 podman 里时
   ```
-  `--nodes` 可以只装到部分节点。集群节点的架构跟本机一致，导出时 `--override-arch` 要选对。
+  - 本机没有 docker，kind 会自动改用 podman 作为节点的运行环境（实测 `kind get clusters` 打印 `enabling experimental podman provider`），节点就是 podman 虚拟机里的容器。这两条 `kind load` 在 podman 下没有实测。
+  - `--nodes` 可以只装到部分节点。集群节点的架构跟本机一致（arm64），导出时 `--override-arch` 要选对；podman 里的清单列表 `podman save` 出来本来就是 arm64。
 - **containerd 节点**（未在本机实测；在远程节点上执行属于修改，先批准）：
   ```bash
   ctr -n k8s.io images import /path/app.tar     # 必须是 k8s.io 这个 namespace，kubelet 只看它

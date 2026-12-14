@@ -234,7 +234,7 @@ flows:
   - 长时间运行的容器加 `--init`：autoflow 作为 1 号进程不回收孤儿进程。
 - 秘密的值不要写在命令行里（`-e VAR=值` 会进 shell 历史）：用不带值的 `-e VAR` 传递宿主机上已有的变量，或者用编排系统的 secret 注入（Kubernetes secret、CI 的 secret 变量）。
 - 自己构建用仓库根目录的 `Dockerfile`：`docker build -t autoflow --build-arg VERSION=$(git describe --tags --always) .`。构建环境访问不了 `proxy.golang.org` 时加 `--build-arg GOPROXY=direct` 或一个镜像代理地址；Google Cloud Shell 上的 `docker build` 就属于这种情况（实测）。
-- 按用户的全局规则，只构建镜像时用本机的 `container build`（`-t`、`--build-arg` 写法相同，见 `container-image` skill）；v0.7.0 及更早的源码用 `container build` 1.7.1 会报 `changes out of order`（实测），原因是 `.dockerignore` 里的 `scripts` 加 `!scripts/docker-entrypoint.sh`；v0.7.1 起已改成 `scripts/*`，旧源码照此改一行就能构建。要用 docker 试运行的，连构建一起放到 Google Cloud Shell 里做（见 `cloud-shell` skill）。不要手动往任何仓库推镜像。镜像的发布由 autoflow 仓库的 `Image` 工作流完成：推送到 main 发布 `:main`，推送 `v*` tag 发布带版本号的标签和 `:latest`。
+- 按用户的全局规则，在本机用 podman 构建和试运行（`podman build`、`podman run`，`-t`、`--build-arg`、`-e`、`-v` 写法与 docker 相同，见 `container-image` skill）。不要手动往任何仓库推镜像。镜像的发布由 autoflow 仓库的 `Image` 工作流完成：推送到 main 发布 `:main`，推送 `v*` tag 发布带版本号的标签和 `:latest`。
 
 ## 新增或修改 flow
 

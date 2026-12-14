@@ -11,8 +11,8 @@
 | [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本、对比两个环境的镜像并列出相差的提交 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
-| [cloud-shell](cloud-shell/) | 把用 docker 运行容器、装包试验等测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
-| [container-image](container-image/) | 容器镜像：用 skopeo 不拉取就查看（tag、digest、平台、大小）、在仓库之间复制和同步（多架构、保持 digest）、导出离线包、登录私有仓库，用 `container build` 构建，导入 kind / containerd，排查拉不到镜像 |
+| [cloud-shell](cloud-shell/) | 把需要原生 amd64、干净 Linux 机器或来源不明的测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
+| [container-image](container-image/) | 容器镜像：用 skopeo 不拉取就查看（tag、digest、平台、大小）、在仓库之间复制和同步（多架构、保持 digest）、导出离线包、登录私有仓库，用 podman 构建和试运行，导入 kind / containerd，排查拉不到镜像 |
 | [commit-check](commit-check/) | git commit 前的检查流程：测试、`/code-review`、暂存区扫描（凭据、内网地址、调试代码、大文件、生成文件同步）、review 结论、Conventional Commits 且不加署名 |
 
 ## 安装
@@ -230,7 +230,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 ### 依赖
 
 - [skopeo](https://github.com/containers/skopeo)（`brew install skopeo`）和 `jq`：查看、复制、同步、导出镜像都靠它，不需要 docker 守护进程
-- 构建用 Apple 的 [container](https://github.com/apple/container)（`container build`，macOS arm64）；要用 docker 试运行时按 `cloud-shell` skill 放到 Cloud Shell
+- 构建和试运行用 [podman](https://podman.io)（`brew install podman`，再 `podman machine init` / `start`）；需要原生 amd64 或干净 Linux 机器时按 `cloud-shell` skill 放到 Cloud Shell
 - 可选：`kind`（把镜像装进本地集群）
 
 ### 要点

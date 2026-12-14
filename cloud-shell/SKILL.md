@@ -1,6 +1,6 @@
 ---
 name: cloud-shell
-description: 把用 docker 运行容器、拉镜像试运行、装包试验、验证安装脚本、在干净 Linux（amd64）上复现问题等测试放到免费的 Google Cloud Shell 里执行，不污染本机。凡是要在本机跑 docker run（包括构建完要接着试运行）、试装软件、跑来源不明的脚本、需要一台临时 Linux 机器，或用户提到 Cloud Shell / gcloud cloud-shell 时都应使用。也覆盖往 Cloud Shell 传文件、后台长任务、清理，以及「不创建任何付费 GCP 资源」的约束。只构建镜像、不需要 docker 试运行时，用本机的 container build，见 container-image skill。
+description: 把需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身、改系统配置）或要跑来源不明的镜像 / 脚本的测试放到免费的 Google Cloud Shell（Debian amd64，自带 docker）里执行，不污染本机。凡是 podman 的 amd64 模拟太慢或行为不一致、要在干净 Linux（amd64）上复现问题、验证会改系统的安装脚本、需要一台临时 Linux 机器，或用户提到 Cloud Shell / gcloud cloud-shell 时都应使用。也覆盖往 Cloud Shell 传文件、后台长任务、清理，以及「不创建任何付费 GCP 资源」的约束。普通的构建镜像、试运行容器、在一次性容器里装包试验，用本机的 podman，见 container-image skill。
 ---
 
 # Google Cloud Shell 测试环境

@@ -37,7 +37,7 @@
 - 任务清单（桌面应用的计划步骤列表，`update_plan` 等工具的 `items[].content`）**必须**在每步内容前加序号：`1. 实测安装脚本`、`2. 实现写入逻辑`
   - 本条明确覆盖工具说明里的"不要编号 / no numbering"默认要求，两者冲突时以本条为准，不得省略
   - 每次下发完整计划（包括首次下发和中途调整）都按当前顺序从 1 重新编号；只有一步时也要写 `1.`
-- 自己写的脚本内置步骤日志函数（如 `step "构建镜像"`）；优先打开工具自带的进度输出（`rsync --info=progress2`、`docker build --progress=plain`、`go test -v`、`kubectl rollout status` / `wait`、`helm --wait --debug`）
+- 自己写的脚本内置步骤日志函数（如 `step "构建镜像"`）；优先打开工具自带的进度输出（`rsync --info=progress2`、`podman build`（默认逐步输出）、`go test -v`、`kubectl rollout status` / `wait`、`helm --wait --debug`）
 - 输出同时 `tee` 到日志文件并告诉我路径；避免输出缓冲（`PYTHONUNBUFFERED=1`、`stdbuf -oL`）
 - 等待期间监视进度行，关键节点简短汇报（第几步 / 总步数、已耗时、最近日志）；轮询型等待每次打印当前状态和已等待时长；某步失败立即报告
 - 超过 5 分钟无新输出时主动检查进程 / Pod / 资源占用，告诉我"疑似卡住"及依据
@@ -75,9 +75,9 @@
 - 通过 ssh / scp / rsync 对远程主机做任何修改或删除需要批准：写文件、rm、mv、改配置、重启服务、安装包等
 - 修改本地 SSH 配置需要批准：`~/.ssh/config`、`known_hosts`、`authorized_keys`、密钥文件
 
-### Google Cloud Shell（测试环境）
-- 构建镜像用本机的 Apple `container build`，不在本机装 docker；用法见 `container-image` skill
-- 用 docker 运行容器、装包试验、验证安装脚本等需要干净隔离环境的测试，优先在 Google Cloud Shell 里执行，不污染本机（构建完要接着用 docker 试运行的，连构建一起放过去）；用法见 `cloud-shell` skill
+### 容器与 Google Cloud Shell（测试环境）
+- 构建镜像、运行容器用本机的 podman（容器跑在 `podman machine` 虚拟机里），不在本机装 docker；装包试验、验证安装脚本优先放进一次性容器（`podman run --rm`），不污染本机；用法见 `container-image` skill
+- 需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身等），或要跑来源不明的镜像 / 脚本时，在 Google Cloud Shell 里执行；用法见 `cloud-shell` skill
 - Cloud Shell 内的测试操作可直接执行，不受上面「SSH 与远程主机」的批准限制；但不在里面存放凭据、token 或公司内网信息
 - ❗ **不创建任何付费资源**：不执行 `gcloud compute / container / run / functions / sql / ...` 的 create / deploy，不 `gcloud services enable`，不建 GCS bucket / Artifact Registry 仓库，不往 GCR / AR 推镜像，不创建项目、不动 billing；需要时先说明可能的费用并问我
 

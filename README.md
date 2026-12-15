@@ -14,6 +14,7 @@
 | [cloud-shell](cloud-shell/) | 把需要原生 amd64、干净 Linux 机器或来源不明的测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
 | [container-image](container-image/) | 容器镜像：用 skopeo 不拉取就查看（tag、digest、平台、大小）、在仓库之间复制和同步（多架构、保持 digest）、导出离线包、登录私有仓库，用 podman 构建和试运行，导入 kind / containerd，排查拉不到镜像 |
 | [commit-check](commit-check/) | git commit 前的检查流程：测试、`/code-review`、暂存区扫描（凭据、内网地址、调试代码、大文件、生成文件同步）、review 结论、Conventional Commits 且不加署名 |
+| [repo-setup](repo-setup/) | 按统一约定检查和配置自己的 GitHub 仓库（合并方式、规则集、Actions 权限、Dependabot），接入 [fqix/.github](https://github.com/fqix/.github) 里公共的 `/lgtm` `/approve` 合并工作流 |
 
 ## 安装
 

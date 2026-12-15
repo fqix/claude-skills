@@ -1,6 +1,6 @@
 ---
 name: autoflow
-description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，on_fail，sensitive）、对一组主机或集群批量执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器登录自己运维的 Web 系统并保存会话（browser step）、从自己的 IdP 获取 OAuth token、管理 TOTP 账号和密码（autoflow otp / pass、gopass 库：批量导入、主密钥加密、导出导入、存储文件 AUTOFLOW_STORE_FILE）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）获取 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要保存 / 导出 / 导入密码或在 flow 里用保存的用户名密码、要在容器或 CI 里运行或构建镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
+description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增自动化流程：在 pty 里自动应答交互式命令（密码、OTP、确认提示）、登录后交还终端（handoff）、多步编排（run / interact / ensure，when / retry / register，命名输出 $AUTOFLOW_OUTPUT，按 needs 并行的依赖图，on_fail，sensitive）、对一组主机或集群批量执行（--targets / inventory）、作为 ssh ProxyCommand 让 ssh / scp / rsync / VS Code Remote-SSH 自动通过 MFA 堡垒机（autoflow proxy）、用无界面浏览器登录自己运维的 Web 系统并保存会话（browser step）、从自己的 IdP 获取 OAuth token、管理 TOTP 账号和密码（autoflow otp / pass、KeePass 数据库：批量导入、主密钥加密、导出导入、存储文件 AUTOFLOW_STORE_FILE）、在容器或 CI 里用镜像 ghcr.io/fqix/autoflow 运行。遇到这些情况都应使用：要自动化一个需要交互输入的命令、要把登录或操作步骤写成可复用流程、要在多台主机 / 多个集群上批量执行同一套步骤、要让 ssh / scp / rsync / git / VS Code Remote-SSH 经过需要密码或 OTP 的堡垒机时不再手动输入、要自动登录内部 Web 系统（Grafana、JumpServer Web、带 TOTP 的 SSO 页面）、要从自建 IdP（Keycloak 等）获取 OAuth token、要添加 / 导入 / 迁移 OTP 账号或处理 OTP 主密钥（AUTOFLOW_OTP_KEY、otp_key、报 "protected by a master key"）、要保存 / 导出 / 导入密码或在 flow 里用保存的用户名密码、要在容器或 CI 里运行或构建镜像、用户提到 autoflow 或 ~/.config/autoflow、要新增或修改 flow / secret、排查 autoflow 报错或退出码 2/3/4/124。Teleport、JumpServer 的 MFA 登录优先用 teleport / jumpserver skill。
 ---
 
 # autoflow
@@ -14,7 +14,7 @@ autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.co
   - 补全脚本改由 cobra 生成（`autoflow completion bash|zsh|fish|powershell`）；存成文件的旧脚本要重新生成。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z` 指定版本；脚本会校验 sha256。升级后跑一次 `autoflow lint` 确认现有配置仍然有效。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，这些是本机文件，不进 Git。
-- 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、`autoflow pass` 密码、gopass 库（v0.8.0 起）、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
+- 配置里只写秘密的**来源**（系统密钥库、`autoflow otp` 账号、`autoflow pass` 密码、KeePass 数据库（v0.11.0 起；v0.8.0～v0.10.0 是 gopass 库）、cotp、内置 TOTP、命令、环境变量），不写值。`keychain` 来源在 macOS 上读钥匙串，在 Linux 上通过 `secret-tool` 读 Secret Service。
 - 完整字段见仓库 README 的「Configuration reference」一节，按场景写好的示例在 `examples/`（`examples/README.md` 有清单）。
 
 ## 执行已有 flow
@@ -197,21 +197,24 @@ flows:
 - 从钥匙串搬到文件：在有钥匙串的机器上 `autoflow pass export --out backup.json`（密文），再带同一把主密钥在目标机器上 `autoflow pass import backup.json`。导入会写入存储，先 `--dry-run` 给用户看。
 - 文件权限是 0600，里面的名字、签发方、用户名、URL 是明文：按敏感文件对待，不要 cat 到对话里，也不要提交进 Git。
 
-## gopass 来源（v0.8.0 起）
+## KeePass 来源（v0.11.0 起）
 
-- 配置：`{gopass: {name: work/vpn}}` 取条目密码（第一行），加 `field: user` 取「user: ...」这一行，加 `otp: true` 用条目里的种子算 TOTP 验证码（查找顺序同 `gopass otp`：`field` → `otpauth` 字段 → 正文里的 `otpauth://` 行 → `totp` 字段 → 密码本身；HOTP 会被拒绝）。`otp_key` 也可以指向 gopass 条目。
-- v0.9.0 起不需要 `gopass` 命令，autoflow 自己建库、写条目、解锁：
-  - `autoflow gopass init`：建 age 根库（默认 `~/.local/share/gopass/stores/root`，普通目录、不带 git），口令在终端输入两次。已经有库时什么都不改。
-  - `autoflow gopass set <条目> [--field user|url|otpauth] [--force]`：值从终端（不回显、输两次）或管道读，不走命令行参数；改已有条目要 `--force`，其他行保留。
-  - `autoflow gopass import --all [--prefix autoflow/]` 把 autoflow pass / otp 的条目复制过去（密码第一行，user / url 行，OTP 写成 `otpauth:` 行）；`--secret <secret>=<条目>` 复制配置里 keychain / command / env 来源的值。已有条目默认跳过；先 `--dry-run` 给用户看。
-  - `autoflow gopass ls` 只列名字，不解密。
-  - 🔒 init、set、import 都要输入口令或秘密，Claude 的 Bash 没有终端：把命令给用户在自己的终端运行。`import` 会读出主密钥保护的明文（只在内存里），也要先说明再让用户执行。
-- 解锁（v0.9.0 起）：顶层 `gopass_key: <secret>` 指向保存 age 口令的 keychain / command / env 来源；没配置时，age 库且 gopass 的 agent 没开，就在 flow 开始前在终端询问。口令会立即校验，错了以退出码 2 结束、什么都不发送。不走 gopass 的 agent，也不走 pinentry。
-  - 既没 `gopass_key` 也没终端（Claude 的 Bash、IDE 里的 ProxyCommand、CI）时交给 gopass 自己：开了 agent 就用 agent，否则弹 pinentry。macOS 装了 pinentry-mac 会弹 GUI 窗口：别在 Claude 的 Bash 里触发这种读取，让用户配置 `gopass_key`。
-  - v0.8.0 只读：建库、加条目、解锁要用 `gopass` 命令（`gopass config age.agent-enabled true`、`gopass age agent unlock`）。
-- 验证用 `autoflow secrets check <名字>`（只显示长度）；`--dry-run` 不读库。
-- 从没运行过 gopass 的机器上，第一次读取会写出 `~/.config/gopass/config`，和 `gopass` 命令一样。容器里把库放在卷上：`-e GOPASS_HOMEDIR=/store/gopass -v autoflow-store:/store`，口令用 `gopass_key`（如 env 来源）。
-- 写法和平台差异见 autoflow 仓库 README 的「gopass」一节和 `examples/gopass.yaml`。
+- v0.11.0 是预计的版本号：截至 2026-12-15 还没发布（fqix/autoflow#9），本机装的是这个分支的构建。发布前**不要**用 `install.sh` 升级到最新版，那会装回只有 gopass 的 v0.10.0，本机配置随即 lint 报错、登录失败；发布后按实际版本号改这一节。
+- v0.11.0 起 gopass 来源、顶层 `gopass_key` 和 `autoflow gopass` 都已移除（配置里再出现 `gopass:` 会 lint 报错），改用 KeePass 数据库（KDBX 文件），autoflow 在进程内读写，KeePassXC 和手机上的 KeePass 应用能打开同一个文件。
+- 配置：顶层 `keepass: {file: ..., key: <secret>, key_file: ...}`，三项都可选。`file` 不写时用 `$AUTOFLOW_KEEPASS_FILE`，再不行用 `~/.local/share/autoflow/secrets.kdbx`；`key` 指向保存口令的 keychain / command / env 来源；`key_file` 是可选的 KeePass 密钥文件。
+- 来源：`{keepass: {entry: work/vpn}}` 取条目的 Password，`field: UserName` 取别的字段（用 KeePass 的字段名，也可以是自定义字段），`otp: true` 用条目 `otp` 字段（KeePassXC 存种子的位置，或指定的 `field`）里的 `otpauth://` 链接或 base32 种子算 TOTP 验证码。条目用根分组下的路径指定，分组和标题之间用 `/`。`otp_key` 也可以指向 KeePass 条目。
+- 命令：
+  - `autoflow keepass init`：新建 KDBX 4 数据库（Argon2d、64 MiB，按本机约半秒调整；ChaCha20），口令取自 `keepass.key`，没有就在终端输入两次。已有文件时什么都不改。
+  - `autoflow keepass set <条目> [--field UserName|URL|Notes|otp|...] [--force]`：值从终端（不回显、输两次）或管道读，不走命令行参数；改已有条目要 `--force`，旧状态进条目历史，其他字段保留。
+  - `autoflow keepass import --all [--prefix autoflow/]` 把 autoflow pass / otp 的条目复制过去（Password、UserName、URL，OTP 写进 `otp` 字段）；`--secret <secret>=<条目>[#<字段>]` 复制配置里 keychain / command / env 来源的值。已有条目默认跳过，要么全部写入要么都不写；先 `--dry-run` 给用户看（dry-run 也要解锁数据库）。
+  - `autoflow keepass ls` 列条目路径；KeePass 连条目名也加密，所以也要口令。
+  - 🔒 init、set、import 都要输入口令或秘密，Claude 的 Bash 没有终端：没配置 `keepass.key` 时把命令给用户在自己的终端运行。`import` 会读出主密钥保护的明文（只在内存里），也要先说明再让用户执行。
+- 解锁：flow 开始前用 `keepass.key` 读口令，没配置就在终端询问；数据库立即解密，口令或密钥文件不对时以退出码 2 结束（`wrong passphrase or key file`），什么都不发送。既没 `keepass.key` 也没终端时直接报错（`needs its passphrase`），没有 agent，也不会弹窗。每次运行解密一次（`autoflow proxy` 每条连接一次，约半秒），只保留配置里用到的条目。
+- 兼容性：能打开 Argon2d 或 AES-KDF 的 KDBX 3.1 / 4 数据库；Argon2id 的打不开（报 `uses the Argon2id key derivation`），要在 KeePassXC 的数据库安全设置里改成 Argon2d。只写 KDBX 4；KDBX 3.1 的库只读。
+- 写入时在数据库旁边加锁，原子替换；期间文件被别的程序改过（KeePassXC 保存了它）就什么都不写（`changed by another program`），让用户先在 KeePassXC 里关掉数据库再重试。只是开着不会被拒绝：autoflow 写完后 KeePassXC 再保存旧状态会盖掉改动，所以写入前都让用户先关掉。
+- 验证用 `autoflow secrets check <名字>`（只显示长度）；`--dry-run` 不读库。容器里把数据库放在卷上：`-e AUTOFLOW_KEEPASS_FILE=/store/secrets.kdbx -v autoflow-store:/store`，口令用 `keepass.key`（如 env 来源）。
+- 从 gopass 迁移：v0.11.0 已经读不了 gopass，要先在还能读 gopass 的版本上把值复制过去（有 `gopass` 命令的话用 `command` 来源 `gopass show -o <条目>`、`gopass show <条目> otpauth` 加 `keepass import --secret`）。本机已在 2026-12-15 迁移完成。
+- 写法见 autoflow 仓库 README 的「KeePass」一节和 `examples/keepass.yaml`。
 
 ## 容器镜像（v0.5.2 起）
 
@@ -281,8 +284,11 @@ flows:
 | lint 报 `when: expected bool, but got string` 之类（v0.8.0 起） | 表达式结果不是布尔值，例如 `when: 'params.host'`。改成显式比较 `params.host != ""` |
 | 某一步报 `when: register "x" has not been set`（v0.8.0 起） | `when` 读了一个没执行过（被跳过）的步骤的 register。改成先判断那一步的 `steps.<id>.outcome`，或让登记 register 的步骤总会执行 |
 | lint 报 `shell syntax error at line N, column M: ...`（v0.8.0 起） | 字符串形式的命令有 shell 语法错误（行列号从命令第一行算起）。修正语法，或改成数组形式；靠模板拼出引号、`fi` 等语法的命令也会报错，要改成数组形式 |
-| 读 gopass 条目报 `decrypt gopass entry ...: failed to decrypt`（v0.9.0 起） | age 库没拿到口令：配置 `gopass_key`，或让用户在终端里运行（会被询问）；用 agent 的话先 `gopass age agent unlock` |
-| 报 `the passphrase does not open the age identities in ...`（v0.9.0 起，退出码 2） | gopass 口令不对，flow 还没开始。让用户核对 `gopass_key` 指向的条目或重新输入；不要重试到锁死 |
+| 报 `the KeePass database ... needs its passphrase`（v0.11.0 起） | 没配置 `keepass.key` 又没有终端（Claude 的 Bash、IDE 里的 ProxyCommand、CI）：配置 `keepass.key`，或让用户在自己的终端运行 |
+| 报 `wrong passphrase or key file`（v0.11.0 起，退出码 2） | KeePass 口令或密钥文件不对，flow 还没开始。让用户核对 `keepass.key` 指向的条目；不要重试 |
+| 报 `uses the Argon2id key derivation`（v0.11.0 起） | 数据库用了 Argon2id，autoflow 打不开。让用户在 KeePassXC 的数据库安全设置里改成 Argon2d |
+| `keepass set` / `import` 报 `changed by another program`（v0.11.0 起） | KeePassXC 开着数据库并保存过。什么都没写，让用户在 KeePassXC 里关掉数据库再重试 |
+| lint 报 `field gopass not found in type config.Secret`（v0.11.0 起） | gopass 来源已移除，见「KeePass 来源」里的迁移说明 |
 | lint 报 `needs cycle: edge between 'x' and 'y' would create a loop`（v0.8.0 起；之前是 `needs cycle: x -> y -> x`） | `needs` 成环，报的是闭合环的那条依赖。`ensure dependency cycle: ...` 同理，是 flow 之间通过 `ensure` 成环 |
 | `declared outputs not written to $AUTOFLOW_OUTPUT: x` | 命令没写出声明的键：检查是不是写到了 stdout（要 `>> "$AUTOFLOW_OUTPUT"`），或命令提前退出。只在部分情况下才有的值不要声明，或者总是写一个空值 `x=` |
 | lint 报 `uses step "x", which has not run yet` / `which it does not need` | 引用了后面才执行的步骤，或依赖图里没 `needs` 它。调整顺序或补上 `needs`，不要删掉引用绕过 |

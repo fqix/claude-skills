@@ -104,7 +104,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 ### 依赖
 
 - autoflow，安装见上面 [autoflow](#autoflow) 一节
-- autoflow v0.11.0 起（预计的版本号；发布前要用 main 上合并了 fqix/autoflow#9 的构建，`install.sh` 装的最新版 v0.10.0 还没有 keepass）：密码和 TOTP 密钥存在 KeePass 数据库（KDBX 文件）里，由 autoflow 自己读写，KeePassXC 也能打开同一个文件；不需要安装 KeePass 程序（v0.8.0～v0.10.0 用的是 gopass 库，已移除）
+- autoflow v0.11.0 起：密码和 TOTP 密钥存在 KeePass 数据库（KDBX 文件）里，由 autoflow 自己读写，KeePassXC 也能打开同一个文件；不需要安装 KeePass 程序（v0.8.0～v0.10.0 用的是 gopass 库，已移除）
 - macOS（钥匙串）或 Linux（Secret Service，需要 `secret-tool`）：存 KeePass 数据库的口令
 - `tsh`（Teleport 客户端）
 

@@ -92,7 +92,8 @@ jobs:
 
 ## 排障
 
-- `/lgtm` 没反应：评论必须是第一行，评论人要有 write 权限（`author_association` 对只读协作者也显示 COLLABORATOR，工作流会再查一次权限）；看仓库 Actions 页里的 `lgtm` 运行。
+- `/lgtm` 没反应：命令要单独占一行（一条评论可写多行命令，按顺序执行；有一行写错整条都不执行），评论人要有 write 权限（`author_association` 对只读协作者也显示 COLLABORATOR，工作流会再查一次权限）；看仓库 Actions 页里的 `lgtm` 运行。
+- 评论上的 reaction 表示结果：👀 处理中，👍 完成（改了标签或已合并），😕 失败（PR 里还会有一条 ❌ 评论附运行链接）。
 - 报 `the MERGE_TOKEN secret is not set`：调用文件没传 secret，或仓库没设置。
 - 批准失败（`could not approve`）：仓库的 Actions 设置没打开「允许 GitHub Actions 创建和批准 PR」。
 - 改了工作流的 PR 合并时报权限错误：MERGE_TOKEN 缺 Workflows 权限。

@@ -6,7 +6,7 @@ description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增
 # autoflow
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
-- 本文按 v0.11.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
+- 本文按 v0.12.0 写。用标了「vX.Y.Z 起」的特性前，先 `autoflow version` 确认本机版本够新。
 - v0.6.0 把命令行换成了 cobra，写命令时注意（旧版本不受影响）：
   - 长选项必须两个横线（`--dry-run`）；`-c`、`-p`、`-v` 是 `--config`、`--param`、`--verbose` 的短写。
   - 选项按命令归属：给了命令不用的选项会报 `unknown flag`（以前会被忽略），选项写在子命令之后（`autoflow otp list --json`）。
@@ -51,6 +51,7 @@ autoflow check <flow> --targets <分组> --json
   - `otp add`
   - `otp rm --yes`
   - `otp import --qr <图片>`（v0.5.0 起）、`otp import-cotp`：先跑 `--dry-run` 给用户看会导入哪些账号、叫什么名字
+- `--qr` 的来源：图片文件、`clipboard`（剪贴板里的图片）或 `screen`（框选屏幕区域）。macOS 上 `--qr clipboard` 到 v0.11.0 都会报 `osascript: illegal option -- -`，v0.12.0 起才能用；旧版本先把图片存成文件再传路径。
 - 批量导入（`otp import --qr`，v0.5.0 起）：把图片里的账号全部导入，支持 Google Authenticator 的导出二维码（转移账号 → 导出账号，`otpauth-migration://`）和普通 `otpauth://` 二维码。
   - 账号按签发方命名（`github`）；同批签发方重复或名字被占用时用「签发方-账号」。已存在的同一账号沿用原名并提示已存在，加 `--force` 才覆盖，重复导入是安全的。
   - 账号多时 Google Authenticator 会拆成多个二维码，输出里会提示 `export code 1 of 3`，逐个导入。HOTP 和 MD5 会跳过并提示。
@@ -206,6 +207,7 @@ flows:
   - `autoflow keepass init`：新建 KDBX 4 数据库（Argon2d、64 MiB，按本机约半秒调整；ChaCha20），口令取自 `keepass.key`，没有就在终端输入两次。已有文件时什么都不改。
   - `autoflow keepass set <条目> [--field UserName|URL|Notes|otp|...] [--force]`：值从终端（不回显、输两次）或管道读，不走命令行参数；改已有条目要 `--force`，旧状态进条目历史，其他字段保留。
   - `autoflow keepass import --all [--prefix autoflow/]` 把 autoflow pass / otp 的条目复制过去（Password、UserName、URL，OTP 写进 `otp` 字段）；`--secret <secret>=<条目>[#<字段>]` 复制配置里 keychain / command / env 来源的值。已有条目默认跳过，要么全部写入要么都不写；先 `--dry-run` 给用户看（dry-run 也要解锁数据库）。
+  - `autoflow keepass export [名字...] | --all [--prefix af/] [--out <文件>] [--plain]`（v0.12.0 起）：把条目写成 `autoflow pass export` 的 JSON 格式，`autoflow pass import` 能直接读（`import --prefix` 的反向）。Password / UserName / URL 成为密码条目，`otp` 字段成为同名 OTP 账号；备注、其他字段、附件和历史不导出（只在 stderr 列字段名）。秘密默认用 OTP 主密钥加密，只有同一把密钥能导入；`--plain` 是明文，按密码本身对待。条目名必须是 autoflow 能用的名字（字母开头，不含 `/`），否则什么都不写，用 `--prefix` 或逐个指定。导出会读出秘密，先说明再让用户执行。
   - `autoflow keepass ls` 列条目路径；KeePass 连条目名也加密，所以也要口令。
   - 🔒 init、set、import 都要输入口令或秘密，Claude 的 Bash 没有终端：没配置 `keepass.key` 时把命令给用户在自己的终端运行。`import` 会读出主密钥保护的明文（只在内存里），也要先说明再让用户执行。
 - 解锁：flow 开始前用 `keepass.key` 读口令，没配置就在终端询问；数据库立即解密，口令或密钥文件不对时以退出码 2 结束（`wrong passphrase or key file`），什么都不发送。既没 `keepass.key` 也没终端时直接报错（`needs its passphrase`），没有 agent，也不会弹窗。每次运行解密一次（`autoflow proxy` 每条连接一次，约半秒），只保留配置里用到的条目。
@@ -215,12 +217,20 @@ flows:
 - 从 gopass 迁移：v0.11.0 已经读不了 gopass，要先在还能读 gopass 的版本上把值复制过去（有 `gopass` 命令的话用 `command` 来源 `gopass show -o <条目>`、`gopass show <条目> otpauth` 加 `keepass import --secret`）。本机已在 2026-12-15 迁移完成。
 - 写法见 autoflow 仓库 README 的「KeePass」一节和 `examples/keepass.yaml`。
 
+## Alfred workflow（macOS，v0.12.0 起）
+
+- 仓库的 `contrib/alfred` 是一个 Alfred workflow（需要 Powerpack）：在仓库克隆里 `contrib/alfred/build.sh` 生成 `dist/autoflow.alfredworkflow`，`open` 它，用户在 Alfred 的导入窗口里点 Import。同一个 bundle id 重新导入就是更新。
+- 关键字：`af <flow>` 执行 flow（带 check 的：⌘ 只跑 check，⌥ 加 `--force`）；`otp <名字>` 复制验证码（剩余不足 5 秒时等下一个），⌃ 删除，`otp add <名字>` 从屏幕 / 剪贴板二维码或对话框里的 seed 添加；`pw <名字>` 复制 `autoflow pass` 的密码，⌃ 删除，`pw add <名字> [user] [URL]` 输入或生成。KeePass 里的密码不在 `pw` 里列出。
+- 复制的验证码和密码标记为 concealed / transient（剪贴板历史跳过），30 秒后清空；对话框输入的秘密经 stdin 交给 autoflow。结果由脚本用 osascript 发通知，macOS 里显示为「脚本编辑器」：Alfred 自己的 Post Notification 在本机（macOS 27）执行了却到不了通知中心。flow 输出在 `~/Library/Logs/autoflow-alfred.log`。
+- Alfred 里没有终端也不读 shell 配置：`autoflow` 在 `~/.local/bin`、`~/go/bin`、Homebrew 目录里找；`AUTOFLOW_*` 变量要设成 workflow 的环境变量；主密钥和 KeePass 口令必须来自 `otp_key` / `keepass.key`；带 `handoff` 或参数没有默认值的 flow 只能在终端跑。
+- 用户说 Alfred 里某个操作没反应时：先看 Alfred workflow 调试器（虫子图标）里 Run Script 的输出，再看上面的日志；通知不出现先查系统设置里「脚本编辑器」的通知开关。
+
 ## 容器镜像（v0.5.2 起）
 
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
 - 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库（v0.5.3 起）；入口是 `autoflow`（v0.5.3 起是先处理密钥库再启动 autoflow 的入口脚本，用法不变），以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.11.0 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.12.0 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
   - 密钥库（gnome-keyring）v0.5.3 起才有；`:v0.5.2` 里没有系统密钥库，`keychain`、`otp` 两种来源和 `autoflow otp` 都用不了。

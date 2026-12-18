@@ -37,7 +37,7 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 - `description` 标明生产 / 线上的环境，只在用户明确要求时才操作。
 
 **只读与变更**
-- `envs.py` 只读。其他只读操作（get / describe / logs / top / events）用 `list` 给出的前缀自己拼命令，可以直接执行。
+- `envs.py` 只读。其他只读操作（get / describe / logs / top / events）优先用 kbx MCP 里同名的连接，规范见 `kbx` skill；kbx 里没有这个连接时（不是没有开放），用 `list` 给出的前缀自己拼命令，可以直接执行。
 - 变更（apply、delete、patch、edit、scale、rollout restart、删 Pod 等）按全局 CLAUDE.md 的批准规则走：不是 kind 集群的，先列出完整命令和作用对象，等用户批准。
 - 变更命令要原样写出来执行，不要包进脚本、函数、别名或变量，否则用户和检查命令的 hook 都看不到实际执行了什么。
 - 不改 `~/.kube/config`，不切 context。每条命令都带上前缀里的 `--kubeconfig` / `--context` / `-n`，不依赖默认 context 或残留的 `KUBECONFIG` 环境变量。

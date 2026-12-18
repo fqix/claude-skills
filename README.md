@@ -8,6 +8,7 @@
 | [teleport](teleport/) | 自动完成 Teleport（`tsh login`）的 MFA 登录，排查 kubectl 经 Teleport 访问集群的问题；底层调用 autoflow |
 | [jumpserver](jumpserver/) | 自动完成 JumpServer SSH 的 MFA 登录并复用连接；底层调用 autoflow |
 | [dbx](dbx/) | 通过 [DBX](https://github.com/t8y2/dbx) 的 MCP 安全查库（选连接、先看结构、只读、控制行数、UTC 时区），以及核对 DBX 里的连接和 MCP 权限 |
+| [kbx](kbx/) | 通过 [kbx](https://github.com/fqix/kbx) 的 MCP 查看 Kubernetes 集群（选连接、判断结果是否完整、只读、Secret 打码），以及管理 kbx 里的连接、自动登录和 MCP 权限 |
 | [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本、对比两个环境的镜像并列出相差的提交 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
@@ -199,6 +200,19 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - MCP 权限从未配置时**默认可写**，所有连接、所有工具都开放：在「设置 → MCP」里设为只读，并限定允许的连接和工具
 - `dbx-info.py`：以只读方式打开 DBX 的本地库，概览连接（密码是否加密、`time_zone` 参数）和 MCP 权限，并提示风险；不输出密码
 - 查询用 `dbx_query`（只接受单条只读语句），默认只返回 100 行，最多 1000 行
+
+## kbx
+
+### 依赖
+
+- [kbx](https://github.com/fqix/kbx) 桌面应用，以及它安装的 `~/.kbx/bin/kbx-mcp`，注册为 Claude Code MCP server：`claude mcp add --scope user kbx -- ~/.kbx/bin/kbx-mcp`；skill 中的行为说明按 kbx 0.2.0 的源码核对
+
+### 要点
+
+- 连接和 MCP 权限都在 kbx 桌面应用里管理；凭据加密保存，密钥在系统钥匙串里
+- MCP 默认最严：只读，一个连接都不开放，Secret 的值打码
+- 需要 MFA 的环境，把 autoflow 的登录命令写进连接的「连接命令」，登录过期后会自动重新登录
+- 和 `envs` 的分工：日常查看用 kbx；查部署版本、对比两个环境用 `envs.py`，kbx 里没有的环境用它给出的 kubectl 前缀
 
 ## envs
 

@@ -4,6 +4,7 @@
 #
 #   cs.sh check                      自检：本机 gcloud、远端规格 / 磁盘 / 工具 / 后台任务
 #   cs.sh run '<命令>'               前台执行，实时输出，退出码与远端命令一致（无 TTY、stdin 为空）
+#   cs.sh run --env A,B '<命令>'     同上，并把本机环境变量 A、B 带过去：走 ssh 的标准输入，不进命令行、不写磁盘
 #   cs.sh push <本地路径> [远端目录]  本地 -> Cloud Shell，落到 <远端目录>/<名字>（默认 ~，相对路径以 ~ 为根）
 #   cs.sh pull <远端路径> [本地目录]  Cloud Shell -> 本地，落到 <本地目录>/<名字>（默认 .）
 #   cs.sh bg <名字> '<命令>'         在 tmux 里后台执行，日志 ~/.cs-jobs/<名字>.log
@@ -19,9 +20,13 @@ die() { echo "❌ $*" >&2; exit 2; }
 command -v gcloud >/dev/null || die "本机没有 gcloud（brew install --cask google-cloud-sdk）"
 
 # 非交互 ssh 不加载 login profile，go 等工具不在 PATH 里；从 login shell 取 PATH（丢弃欢迎横幅）
-REMOTE_PRELUDE='p=$(bash -lc '\''printf "__CS_PATH__%s\n" "$PATH"'\'' 2>/dev/null </dev/null | sed -n "s/^__CS_PATH__//p" | tail -1)
+REMOTE_PRELUDE='[ -z "${CS_ENV:-}" ] || eval "$(printf %s "$CS_ENV" | base64 -d)"; unset CS_ENV
+p=$(bash -lc '\''printf "__CS_PATH__%s\n" "$PATH"'\'' 2>/dev/null </dev/null | sed -n "s/^__CS_PATH__//p" | tail -1)
 [ -n "$p" ] && export PATH="$p"
 cd ~'
+
+# run --env 要带过去的变量，编码成一行；远端先从标准输入读出，再还原成环境变量
+env_payload=
 
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
@@ -33,7 +38,8 @@ remote() {
 CS_CMD=\$(printf '%s' '$(b64 "$script")' | base64 -d)
 bash -c \"\$CS_CMD\" </dev/null
 printf '__CS_RC__=%d\n' \$?"
-  gcloud cloud-shell ssh --command="printf '%s' '$(b64 "$wrapped")' | base64 -d | bash" 2>&1 </dev/null \
+  { [ -z "$env_payload" ] || printf '%s\n' "$env_payload"; } \
+    | gcloud cloud-shell ssh --command="read -r CS_ENV; export CS_ENV; printf '%s' '$(b64 "$wrapped")' | base64 -d | bash" 2>&1 \
     | awk '
         match($0, /__CS_RC__=[0-9]+$/) {
           pre = substr($0, 1, RSTART - 1); if (pre != "") print pre
@@ -44,10 +50,10 @@ printf '__CS_RC__=%d\n' \$?"
         { print; fflush() }
         END { if (rc == "") exit 255; exit rc + 0 }'
   local s=("${PIPESTATUS[@]}")
-  if [ "${s[1]}" -eq 255 ] && [ "${s[0]}" -ne 0 ]; then
-    echo "❌ gcloud cloud-shell ssh 失败（rc=${s[0]}），检查网络 / gcloud auth login / 周配额" >&2
+  if [ "${s[2]}" -eq 255 ] && [ "${s[1]}" -ne 0 ]; then
+    echo "❌ gcloud cloud-shell ssh 失败（rc=${s[1]}），检查网络 / gcloud auth login / 周配额" >&2
   fi
-  return "${s[1]}"
+  return "${s[2]}"
 }
 
 scp_q() {
@@ -94,7 +100,17 @@ n=$(ls ~/.cs-jobs/*.sh 2>/dev/null | wc -l); echo "📊 后台任务记录 $n �
     ;;
 
   run)
-    [ $# -ge 1 ] || die "用法：cs.sh run '<命令>'"
+    if [ "${1:-}" = --env ]; then
+      [[ "${2:-}" =~ ^[A-Za-z_][A-Za-z0-9_]*(,[A-Za-z_][A-Za-z0-9_]*)*$ ]] || die "用法：cs.sh run --env A,B '<命令>'"
+      exports=
+      for v in ${2//,/ }; do
+        [ -n "${!v+x}" ] || die "本机没有环境变量 $v"
+        exports+="export $v=$(printf '%q' "${!v}")"$'\n'
+        unset "$v"
+      done
+      env_payload=$(b64 "$exports"); shift 2
+    fi
+    [ $# -ge 1 ] || die "用法：cs.sh run [--env A,B] '<命令>'"
     remote "$*"
     ;;
 
@@ -175,6 +191,6 @@ docker system df
 '
     ;;
 
-  ""|-h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "未知子命令：$cmd（cs.sh help 查看用法）" ;;
 esac

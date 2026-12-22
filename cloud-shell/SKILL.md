@@ -1,11 +1,11 @@
 ---
 name: cloud-shell
-description: 把需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身、改系统配置）或要跑来源不明的镜像 / 脚本的测试放到免费的 Google Cloud Shell（Debian amd64，自带 docker）里执行，不污染本机。凡是 podman 的 amd64 模拟太慢或行为不一致、要在干净 Linux（amd64）上复现问题、验证会改系统的安装脚本、需要一台临时 Linux 机器，或用户提到 Cloud Shell / gcloud cloud-shell 时都应使用。也覆盖往 Cloud Shell 传文件、后台长任务、清理，以及「不创建任何付费 GCP 资源」的约束。普通的构建镜像、试运行容器、在一次性容器里装包试验，用本机的 podman，见 container-image skill。
+description: 把需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身、改系统配置）或要跑来源不明的镜像 / 脚本的测试放到免费的 Google Cloud Shell（Ubuntu amd64，自带 docker）里执行，不污染本机。凡是 podman 的 amd64 模拟太慢或行为不一致、要在干净 Linux（amd64）上复现问题、验证会改系统的安装脚本、需要一台临时 Linux 机器，或用户提到 Cloud Shell / gcloud cloud-shell 时都应使用。也覆盖往 Cloud Shell 传文件、后台长任务、清理，以及「不创建任何付费 GCP 资源」的约束。普通的构建镜像、试运行容器、在一次性容器里装包试验，用本机的 podman，见 container-image skill。
 ---
 
 # Google Cloud Shell 测试环境
 
-Cloud Shell 是 Google 免费提供的临时 Linux VM（Debian，x86_64）。实测规格是 4 vCPU、16 GB 内存，自带 docker、tmux、git、go、python3、kubectl、helm，没有 kind。适合跑一次性测试，跑完即丢。
+Cloud Shell 是 Google 免费提供的临时 Linux VM（实测 Ubuntu 24.04，x86_64）。实测规格是 4 vCPU、16 GB 内存，自带 docker、tmux、git、go、python3、kubectl、helm，没有 kind。适合跑一次性测试，跑完即丢。
 
 脚本：`~/.claude/skills/cloud-shell/scripts/cs.sh`（下文简称 `cs.sh`），`cs.sh help` 查看用法。
 

@@ -94,13 +94,13 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 
 ### 要点
 
-- skill 按某个 autoflow 版本写（开头注明了版本号），用到标了「vX.Y.Z 起」的特性前会先核对本机版本。
+- skill 按某个 autoflow 版本写（开头注明了版本号），执行前会先核对本机版本。主文件只留常用流程和秘密的规则，OTP / 密码 / KeePass、编排语法、浏览器登录、容器等拆在 `references/`，用到时再读。
 - 配置放在 `~/.config/autoflow/`，只写秘密的来源、不写值，也不进 Git。
 - OTP 账号启用了主密钥、而当前环境拿不到密钥时，skill 要求 Claude 把命令交给用户在终端里运行，不许绕过（不读钥匙串里的密钥、不让用户把密钥贴进对话）。是否配置免输入（`otp_key`）由用户决定。
 
 ## teleport、jumpserver
 
-两个 skill 共用同一份 autoflow 配置和下面的准备步骤。
+两个 skill 共用同一份 autoflow 配置和下面的准备步骤；更换密码和 OTP 种子、KeePass 报错的处理写在 `autoflow` skill 的 `references/keepass.md`，所以要和 `autoflow` skill 一起安装。
 
 ### 依赖
 

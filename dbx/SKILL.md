@@ -9,7 +9,7 @@ DBX 是一个桌面数据库客户端，`dbx-mcp` 是它的 MCP server：读 DBX
 1. **查库**：怎样安全、准确地用这些工具拿数据。
 2. **连接与权限**：连接和 MCP 权限都在 DBX 桌面应用里改，这里讲怎么核对。
 
-脚本：`~/.claude/skills/dbx/scripts/dbx-info.py`（下文简称 `dbx-info.py`），只读概览：
+脚本：`${CLAUDE_SKILL_DIR}/scripts/dbx-info.py`（下文简称 `dbx-info.py`），只读概览：
 - MCP 注册和 `dbx-mcp` 版本、签名
 - 每个连接的名字、类型、地址、库，密码是否加密存储，连接参数里的 `time_zone`
 - MCP 权限：全局只读、允许的连接、工具白名单、每个连接的单独规则，以及风险提示
@@ -20,7 +20,7 @@ DBX 是一个桌面数据库客户端，`dbx-mcp` 是它的 MCP server：读 DBX
 
 ## 开始前：弄清有哪些连接
 
-先执行 `python3 -I ~/.claude/skills/dbx/scripts/dbx-info.py`，或者调用 `dbx_list_connections`。连接名就是查库时的 `connection_name`；`dbx_list_connections` 还会列出连接的备注（Note），用来区分环境。
+先执行 `python3 -I ${CLAUDE_SKILL_DIR}/scripts/dbx-info.py`，或者调用 `dbx_list_connections`。连接名就是查库时的 `connection_name`；`dbx_list_connections` 还会列出连接的备注（Note），用来区分环境。
 
 - 用户点名了环境（dev / 测试 / 生产 / 某个连接名），就用对应的连接。
 - 没点名，又存在多个同名库（比如同一个库分 dev 和生产两套），要先问用户，不要自己挑一个查。查错环境得到的结论是错的，而且查生产库本身就有成本和风险。

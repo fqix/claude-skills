@@ -1,6 +1,6 @@
 # claude-skills
 
-个人使用的 [Claude Code](https://docs.claude.com/en/docs/claude-code) skills 和全局配置。除 `global/` 外，每个子目录是一个独立 skill，软链接到 `~/.claude/skills/` 即可生效。
+个人使用的 [Claude Code](https://docs.claude.com/en/docs/claude-code) skills 和全局配置。除 `global/` 外，每个子目录是一个 skill，整个仓库作为插件软链接到 `~/.claude/skills/` 即可生效。
 
 | Skill | 说明 |
 |---|---|
@@ -22,10 +22,15 @@
 ```bash
 git clone https://github.com/fqix/claude-skills.git ~/github/claude-skills
 mkdir -p ~/.claude/skills
-for d in ~/github/claude-skills/*/; do          # 每个含 SKILL.md 的目录是一个 skill
-  [ -f "$d/SKILL.md" ] && ln -sfn "${d%/}" ~/.claude/skills/"$(basename "$d")"
-done
+ln -sfn ~/github/claude-skills ~/.claude/skills/my-skills
 ```
+
+整个仓库是一个名为 `my-skills` 的插件（[.claude-plugin/plugin.json](.claude-plugin/plugin.json)），放在 `~/.claude/skills/` 下就会加载，不用经过 marketplace。skill 的名称带插件前缀，例如 `my-skills:autoflow`；下文为了简短省略前缀。
+
+- 用 `claude plugin details my-skills@skills-dir` 查看加载了哪些 skill。
+- 只想要其中几个时，删掉 `plugin.json` 的 `skills` 里不需要的目录；新增 skill 时也要在这里加一行。写成 `"."` 不会识别（Claude Code 2.1.354 实测）。
+- 修改 skill 后，在已打开的会话里运行 `/reload-plugins`，或者开新会话。
+- 以前是每个 skill 单独软链接的，先删掉那些旧链接，避免同一个 skill 出现两份。
 
 ### 全局配置（可选）
 

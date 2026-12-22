@@ -9,7 +9,7 @@ description: 按统一约定检查和配置自己名下的 GitHub 仓库：合�
 1. **检查**：用脚本列出各仓库和约定不一致的地方。
 2. **接入 / 修正**：逐项给出命令，等用户批准后执行。
 
-脚本：`~/.claude/skills/repo-setup/scripts/repo_check.py`（下文简称 `repo_check.py`），只调用 `gh api` 的 GET 接口。
+脚本：`${CLAUDE_SKILL_DIR}/scripts/repo_check.py`（下文简称 `repo_check.py`），只调用 `gh api` 的 GET 接口。
 
 ## 约定
 
@@ -29,7 +29,7 @@ description: 按统一约定检查和配置自己名下的 GitHub 仓库：合�
 ## 检查
 
 ```bash
-~/.claude/skills/repo-setup/scripts/repo_check.py fqix/autoflow fqix/tapline   # 不带参数：当前账号名下所有公开、非 fork、未归档的仓库
+${CLAUDE_SKILL_DIR}/scripts/repo_check.py fqix/autoflow fqix/tapline   # 不带参数：当前账号名下所有公开、非 fork、未归档的仓库
 ```
 
 每个仓库一段，每项 ✅ / 🟡 / ❌ / ⏩（未接入 lgtm）。有 ❌ 时退出码 1。把结果整理成表给用户，再问要修哪些。

@@ -7,7 +7,7 @@ description: git commit 前的检查流程：跑测试、执行 /code-review、�
 
 每次 commit 前都要走完这个流程，不论改动大小，没有例外。用户说「直接提交」时，只是不用再问是否提交，流程本身不能省。
 
-扫描脚本：`~/.claude/skills/commit-check/scripts/staged-scan.py`（下文简称 `staged-scan.py`）。它只读暂存区：
+扫描脚本：`${CLAUDE_SKILL_DIR}/scripts/staged-scan.py`（下文简称 `staged-scan.py`）。它只读暂存区：
 - 匹配到凭据时，只报文件、行号和规则名，不打印内容。
 - 退出码 1 表示有 ❌ 项。
 

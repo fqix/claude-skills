@@ -9,7 +9,7 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 1. **使用**：按环境名拿到正确的接入方式，查版本、对比环境。
 2. **配置**：新增或修改环境。
 
-脚本：`~/.claude/skills/envs/scripts/envs.py`（下文简称 `envs.py`），需要 Python ≥ 3.11。对集群只执行 `kubectl get`。
+脚本：`${CLAUDE_SKILL_DIR}/scripts/envs.py`（下文简称 `envs.py`），需要 Python ≥ 3.11。对集群只执行 `kubectl get`。
 
 | 命令 | 作用 |
 |---|---|
@@ -67,9 +67,9 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 ## 查版本、对比两个环境
 
 ```bash
-~/.claude/skills/envs/scripts/envs.py versions <环境>
-~/.claude/skills/envs/scripts/envs.py diff <环境A> <环境B>
-~/.claude/skills/envs/scripts/envs.py diff <环境A> <环境B> --filter '^myapp-api$'
+${CLAUDE_SKILL_DIR}/scripts/envs.py versions <环境>
+${CLAUDE_SKILL_DIR}/scripts/envs.py diff <环境A> <环境B>
+${CLAUDE_SKILL_DIR}/scripts/envs.py diff <环境A> <环境B> --filter '^myapp-api$'
 ```
 
 `diff` 按 Deployment 名对齐两边，比较 Pod 模板里第一个容器的镜像 tag。怎么看结果：

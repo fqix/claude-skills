@@ -7,7 +7,7 @@ description: 把需要原生 x86_64、一台完整干净的 Linux 机器（syste
 
 Cloud Shell 是 Google 免费提供的临时 Linux VM（实测 Ubuntu 24.04，x86_64）。实测规格是 4 vCPU、16 GB 内存，自带 docker、tmux、git、go、python3、kubectl、helm，没有 kind。适合跑一次性测试，跑完即丢。
 
-脚本：`~/.claude/skills/cloud-shell/scripts/cs.sh`（下文简称 `cs.sh`），`cs.sh help` 查看用法。
+脚本：`${CLAUDE_SKILL_DIR}/scripts/cs.sh`（下文简称 `cs.sh`），`cs.sh help` 查看用法。
 
 | 子命令 | 作用 |
 |---|---|

@@ -77,13 +77,13 @@
 - 修改本地 SSH 配置需要批准：`~/.ssh/config`、`known_hosts`、`authorized_keys`、密钥文件
 
 ### 容器与 Google Cloud Shell（测试环境）
-- 构建镜像、运行容器用本机的 podman（容器跑在 `podman machine` 虚拟机里），不在本机装 docker；装包试验、验证安装脚本优先放进一次性容器（`podman run --rm`），不污染本机；用法见 `container-image` skill
-- 需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身等），或要跑来源不明的镜像 / 脚本时，在 Google Cloud Shell 里执行；用法见 `cloud-shell` skill
+- 构建镜像、运行容器用本机的 podman（容器跑在 `podman machine` 虚拟机里），不在本机装 docker；装包试验、验证安装脚本优先放进一次性容器（`podman run --rm`），不污染本机；用法见 `my-skills:container-image` skill
+- 需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身等），或要跑来源不明的镜像 / 脚本时，在 Google Cloud Shell 里执行；用法见 `my-skills:cloud-shell` skill
 - Cloud Shell 内的测试操作可直接执行，不受上面「SSH 与远程主机」的批准限制；但不在里面存放凭据、token 或公司内网信息
 - ❗ **不创建任何付费资源**：不执行 `gcloud compute / container / run / functions / sql / ...` 的 create / deploy，不 `gcloud services enable`，不建 GCS bucket / Artifact Registry 仓库，不往 GCR / AR 推镜像，不创建项目、不动 billing；需要时先说明可能的费用并问我
 
 ### Git 与 GitHub
-- 我明确要求提交 / 推送 / 开 PR 时，普通 `git push` 和开 PR 可直接做（提交前仍走 `commit-check`）；没要求时只在本地改，不主动推送
+- 我明确要求提交 / 推送 / 开 PR 时，普通 `git push` 和开 PR 可直接做（提交前仍走 `my-skills:commit-check`）；没要求时只在本地改，不主动推送
 - 需要批准：force push、改写已推送的历史（rebase / amend 后推送）、删除远程分支 / tag、删除或修改 Release、删除 Package / 镜像版本、合并 PR、改仓库设置或可见性
 - 往别人的仓库提 issue / PR / 评论前先给我看内容
 
@@ -96,10 +96,10 @@
 - 新增第三方依赖前先问我；优先用标准库和项目已有依赖
 
 ## 提交
-- 每次 commit 前**必须**先调用 `commit-check` skill，按其流程跑测试、执行 `/code-review`、扫描暂存区、给我 review 结论和拟提交文件列表，不论改动大小、不得跳过
+- 每次 commit 前**必须**先调用 `my-skills:commit-check` skill，按其流程跑测试、执行 `/code-review`、扫描暂存区、给我 review 结论和拟提交文件列表，不论改动大小、不得跳过
 - commit message 遵循 Conventional Commits；commit 不加 Co-Authored-By，PR 描述不加 Claude 署名
 
 ## 按需加载的规范
 - `~/.claude/rules/`：按文件路径自动加载（Go、Operator / Controller、VS Code 插件）
 - `~/.claude/skills/`：任务和某个 skill 的描述相符时，开始前先调用；skill 列表和用途以 Claude Code 加载的描述为准，这里不再重复
-- tsh 过期时先用 `teleport` skill、JumpServer 需要 MFA 时先用 `jumpserver` skill 自动登录；自动登录失败再让我手动处理
+- tsh 过期时先用 `my-skills:teleport` skill、JumpServer 需要 MFA 时先用 `my-skills:jumpserver` skill 自动登录；自动登录失败再让我手动处理

@@ -84,7 +84,7 @@ skopeo sync --src docker --dest docker --all --preserve-digests --dry-run <源>/
 
 ## 经 Cloud Shell 同步公开镜像到私有仓库
 
-把 Docker Hub、ghcr.io 等公开镜像搬到阿里云 ACR 这类私有仓库时，用 `~/.claude/skills/container-image/scripts/image-sync.sh`：由 Cloud Shell 里的 autoflow 驱动 skopeo 拉取和推送，镜像数据不经过本机，也不受本机到 Docker Hub 的网络影响。
+把 Docker Hub、ghcr.io 等公开镜像搬到阿里云 ACR 这类私有仓库时，用 `${CLAUDE_SKILL_DIR}/scripts/image-sync.sh`：由 Cloud Shell 里的 autoflow 驱动 skopeo 拉取和推送，镜像数据不经过本机，也不受本机到 Docker Hub 的网络影响。
 
 ```bash
 image-sync.sh docker.io/library/ubuntu:26.04 registry.cn-beijing.aliyuncs.com/gh-mirror/ubuntu:26.04

@@ -1,0 +1,18 @@
+{
+  "name": "my-skills",
+  "description": "个人使用的 Claude Code skills",
+  "skills": [
+    "./ai-infra",
+    "./autoflow",
+    "./cloud-shell",
+    "./commit-check",
+    "./container-image",
+    "./dbx",
+    "./envs",
+    "./infra-troubleshoot",
+    "./jumpserver",
+    "./repo-setup",
+    "./teleport",
+    "./theseus"
+  ]
+}

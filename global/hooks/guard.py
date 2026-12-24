@@ -2,7 +2,7 @@
 """PreToolUse hook：在 Bash 命令执行前做两项兜底检查。
 
 1. git commit：先跑 commit-check 的 staged-scan.py，有 ❌ 项就拦住（退出码 2）。
-2. kubectl / helm 变更：context 不是 kind- 开头，或判断不出 context 时，弹确认框（ask）。
+2. kubectl / oc / helm 变更：context 不是 kind- 开头，或判断不出 context 时，弹确认框（ask）。
 
 从 stdin 读 hook 输入（JSON），只看 tool_input.command，其余命令不做决定。
 autoflow exec <flow> -- 后面的命令按同样的规则检查。
@@ -29,11 +29,16 @@ KUBECTL_MUTATING = {
     "apply", "create", "delete", "patch", "edit", "replace", "scale", "autoscale",
     "drain", "cordon", "uncordon", "taint", "label", "annotate", "set", "expose", "run",
 }
+# oc 兼容 kubectl 的子命令，另外还有这些会改集群的
+OC_MUTATING = KUBECTL_MUTATING | {
+    "adm", "policy", "new-app", "new-build", "new-project", "start-build", "cancel-build",
+    "import-image", "tag", "rollback",
+}
 ROLLOUT_MUTATING = {"restart", "undo", "pause", "resume"}
 HELM_MUTATING = {"install", "upgrade", "uninstall", "delete", "rollback"}
 
 # 带值的选项：解析时要连同后面的值一起跳过。
-# kubectl / helm 的列表取自 `kubectl options` 和 `helm --help` 里的非布尔全局选项。
+# kubectl（oc 相同）/ helm 的列表取自 `kubectl options` 和 `helm --help` 里的非布尔全局选项。
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 KUBE_VALUE_OPTS = {
     "--as", "--as-group", "--as-uid", "--as-user-extra", "--cache-dir",
@@ -144,13 +149,13 @@ def kube_context(opts, env, flag):
 
 
 def check_kube(tool, args, env):
-    """kubectl / helm 变更命令落在非 kind 集群时返回要确认的原因，否则 None。"""
+    """kubectl / oc / helm 变更命令落在非 kind 集群时返回要确认的原因，否则 None。"""
     opts, rest = parse_options(args, KUBE_VALUE_OPTS, leading_only=False)
     if not rest:
         return None
     sub = rest[0]
-    if tool == "kubectl":
-        mutating = sub in KUBECTL_MUTATING or (
+    if tool in ("kubectl", "oc"):
+        mutating = sub in (OC_MUTATING if tool == "oc" else KUBECTL_MUTATING) or (
             sub == "rollout" and len(rest) > 1 and rest[1] in ROLLOUT_MUTATING)
         flag = "--context"
     else:
@@ -182,7 +187,7 @@ def main():
             reason = check_commit(args, cwd)
             if reason:
                 blocks.append(reason)
-        elif tool in ("kubectl", "helm"):
+        elif tool in ("kubectl", "oc", "helm"):
             reason = check_kube(tool, args, env)
             if reason:
                 asks.append(reason)

@@ -16,7 +16,7 @@ DBX 是一个桌面数据库客户端，`dbx-mcp` 是它的 MCP server：读 DBX
 
 它以只读方式打开 DBX 的本地库，不输出密码。不要用别的方式去读 `dbx.db` 或 `connection_secrets` 表。
 
-本 skill 的行为说明对照 dbx-mcp 0.4.151（DBX 桌面 0.6.80）实测和源码核实；换版本后，涉及默认值、工具名的结论要重新核对。
+本 skill 的行为说明对照 dbx-mcp 0.4.151 实测和源码核实，工具说明按 0.4.154（DBX 桌面 0.6.84）重新核对过；换版本后，涉及默认值、工具名的结论要重新核对。
 
 ## 开始前：弄清有哪些连接
 
@@ -50,7 +50,7 @@ DBX 是一个桌面数据库客户端，`dbx-mcp` 是它的 MCP server：读 DBX
 - 能用聚合（`COUNT`、`GROUP BY`、`MIN/MAX`）回答的问题，不要拉明细。
 - 明细查询要只选需要的列，并显式加 `ORDER BY ... LIMIT n`，结果才确定、可复现。
 - `dbx_query` 默认只返回 **100 行**，`max_rows` 最多 1000（再大也按 1000）。达到上限时结果末尾有一行 `... (showing N rows; the N-row cap was reached — the result may be truncated)`。看到它要说明结果不完整，然后改写查询（加条件或改用聚合），不要把截断后的数据当成全量来下结论。
-- 每个字符串单元格默认只显示前 200 个字符，被截断时带 `[chars 0..200; next cell_char_offset=200]`。要看完整值用 `cell_char_limit`（最多 4000）和 `cell_char_offset` 翻页，只对需要的列这样做。
+- `dbx_query` 默认返回完整的字符串，大文本列（JSON、日志、富文本）会占很多上下文：不需要就不要选；需要时用 `cell_char_limit`（最多 4000）限制长度，再用 `cell_char_offset` 翻页。
 
 **时间与时区**
 - DATETIME 按库里存的原值返回，不做时区换算，也不带 `Z` 后缀。

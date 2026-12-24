@@ -40,7 +40,7 @@ elif ! grep -qiE 'manifest unknown|name unknown|not found' "$w/err"; then cat "$
 [ "$have" != "$want" ] || { echo "✅ 目标已是同一个镜像：$want"; exit 0; }
 
 # index/ 是 skopeo 的 dir: 目录格式，去掉证明后的索引从这里写到目标 tag
-list= strip=
+list='' strip=''
 if jq -e .manifests "$w/src" >/dev/null; then
   list=1
   for m in $(jq -r '.manifests[].digest' "$w/src"); do src_raw "${s%:*}@$m"; echo; done >"$w/all"

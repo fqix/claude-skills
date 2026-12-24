@@ -7,7 +7,7 @@
 ## 约定
 
 - **单独的 kubeconfig**：固定用 `~/.kube/devspaces.config`，不动 `~/.kube/config`。里面有登录 token，不要打印内容或提交。
-- **`oc` 只用来登录**，其余一律用 `kubectl`：全局 hook（`guard.py`）只认识 kubectl / helm，用 `oc patch` 会绕过它的确认框。
+- **`oc` 只用来登录**，其余一律用 `kubectl`，命令写法统一。
 - **变更要先批准**：这不是 kind 集群。patch、delete、启动 / 停止工作区，以及在工作区里写文件、装包，都按全局 CLAUDE.md 的规则先给出完整命令，等用户同意。变更命令显式带 `--kubeconfig`、`--context`、`-n`，先用 `--dry-run=server` 试算。
 
 ## 登录

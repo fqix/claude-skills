@@ -1,6 +1,6 @@
 ---
 name: container-image
-description: 查看、复制、同步、离线搬运和构建容器镜像（Docker / OCI），以及把镜像送进 containerd、kind 或 Kubernetes 节点：用 skopeo 不拉取就查看镜像（有哪些 tag、digest、支持哪些平台、多大、入口和用户）、在仓库之间复制或批量同步（skopeo copy / sync，多架构、保持 digest）、把公开镜像经 Google Cloud Shell 同步到阿里云 ACR 等私有仓库、本机拉不动镜像时经它中转、导出成 tar 带进离线环境、登录私有仓库；用 podman 构建（多架构清单列表）、在本机试运行容器和 Dockerfile 写法；用 ctr / crictl / nerdctl / kind load 导入镜像；排查 ImagePullBackOff、manifest unknown、no matching manifest、exec format error、unauthorized、x509、toomanyrequests。凡是提到镜像、image、tag、digest、manifest、多架构、镜像仓库（Harbor、ghcr、registry）、skopeo、crane、podman、docker pull / push / save / load / build / run、镜像同步 / 迁移 / 离线包、Pod 拉不到镜像、要在本机跑一个容器试试，或想确认某个镜像有没有 arm64、有多大、是不是同一个版本，都应使用，即使用户没有说出具体工具。
+description: 查看、复制、同步、离线搬运和构建容器镜像（Docker / OCI），以及把镜像送进 containerd、kind 或 Kubernetes 节点：用 skopeo 不拉取就查看镜像（有哪些 tag、digest、支持哪些平台、多大、入口和用户）、在仓库之间复制或批量同步（skopeo copy / sync，多架构、保持 digest）、把公开镜像经 Cloud Shell 或 Dev Spaces 同步到阿里云 ACR 等私有仓库、本机拉不动镜像时经它中转、导出成 tar 带进离线环境、登录私有仓库；用 podman 构建（多架构清单列表）、在本机试运行容器和 Dockerfile 写法；用 ctr / crictl / nerdctl / kind load 导入镜像；排查 ImagePullBackOff、manifest unknown、no matching manifest、exec format error、unauthorized、x509、toomanyrequests。凡是提到镜像、image、tag、digest、manifest、多架构、镜像仓库（Harbor、ghcr、registry）、skopeo、crane、podman、docker pull / push / save / load / build / run、镜像同步 / 迁移 / 离线包、Pod 拉不到镜像、要在本机跑一个容器试试，或想确认某个镜像有没有 arm64、有多大、是不是同一个版本，都应使用，即使用户没有说出具体工具。
 ---
 
 # 容器镜像
@@ -18,6 +18,8 @@ description: 查看、复制、同步、离线搬运和构建容器镜像（Dock
 | 要做什么 | 先读哪个 |
 |---|---|
 | 用 podman 构建镜像、在本机试运行容器、写 Dockerfile、把构建结果推送或导出 | [references/build.md](references/build.md) |
+| 同步公开镜像到阿里云等私有仓库；本机拉不到镜像时中转 | [references/sync.md](references/sync.md) |
+| 导出成 tar、带进离线环境 | [references/offline.md](references/offline.md) |
 | 把镜像装进 kind、containerd 节点，或集群里导入了镜像却不生效 | [references/nodes.md](references/nodes.md) |
 
 ## 先分清是读还是写
@@ -84,70 +86,15 @@ skopeo sync --src docker --dest docker --all --preserve-digests --dry-run <源>/
 
 ## 同步公开镜像到私有仓库
 
-把 Docker Hub、ghcr.io 等公开镜像搬到阿里云 ACR 这类私有仓库时，用 `${CLAUDE_SKILL_DIR}/scripts/image-sync.sh`：在远程环境里用 skopeo 拉取和推送，镜像数据不经过本机，也不受本机到 Docker Hub 的网络影响；每 10 秒打印一次上传、下载速度和进度。
+把公开镜像搬到阿里云 ACR 等私有仓库，或者本机拉公开镜像超时、被限流时中转，都用这个脚本，**先读 [references/sync.md](references/sync.md)**：
 
 ```bash
-image-sync.sh docker.io/library/ubuntu:26.04 registry.cn-beijing.aliyuncs.com/gh-mirror/ubuntu:26.04
+${CLAUDE_SKILL_DIR}/scripts/image-sync.sh <源镜像全名:tag> registry.cn-beijing.aliyuncs.com/gh-mirror/<镜像名>:<tag>
 ```
 
-用 `--via` 选在哪里执行（两套环境见 `remote-linux` skill）：
-
-| `--via` | 送过去的凭据 | 什么时候用 |
-|---|---|---|
-| `cloudshell`（默认） | 用户名和密码，登录会自动续期 | 默认；目标可以是任何支持 `skopeo login` 的私有仓库 |
-| `devspaces` | 只能读写目标仓库的临时令牌，**10 分钟过期** 🔍 | Cloud Shell 用不了、太慢，或用户指定时；只支持阿里云，适合 7 GB 以内的镜像。工作区要在运行，启动工作区要先批准 |
-
-- 两边都写全名 `<仓库地址>/<路径>:<tag>`。用户的阿里云镜像命名空间是 `registry.cn-beijing.aliyuncs.com/gh-mirror/`，没说目标时用 `gh-mirror/<镜像名>:<同样的 tag>`；没说 tag 时先查 `latest` 对应哪个版本，用具体的版本号。
-- 这是写镜像仓库：源、目标、tag 用户已经说清楚就直接执行，否则先确认。目标 tag 已存在时，内容相同会跳过复制并正常退出；内容不同会拒绝（退出码 1）并给出两边的 digest，告诉用户，同意覆盖后才加 `--overwrite`。
-- ❗ 凭据不落地：用户名和密码取自本机 `autoflow pass` 里 URL 等于目标仓库地址的条目（阿里云是 `aliyun-cr`），经标准输入送过去，不写磁盘；登录文件放在内存盘 `/dev/shm`，退出时删除。令牌在复制期间会出现在工作区容器的进程参数里。不要改成在远程环境里手动 `skopeo login`，那样登录会留在那边；也不要在对话里执行 `autoflow pass show`，它会把密码打印出来。
-- 换新的目标仓库、或脚本报没有对应的密码（退出码 2）时，让用户自己在终端运行 `autoflow pass add <名字> --user <用户名> --url <仓库地址>`。
-- 源镜像用匿名拉取，所以只适合公开镜像。公司内网仓库、需要登录的源从远程环境访问不到，按上一节在本机复制。
-- 复制全部平台（`--all --preserve-digests`），完成后核对 digest。缺 skopeo 时用 apt 自动安装（Cloud Shell 的 VM 回收后下次重装）。
-- 源镜像带有新版 BuildKit 的构建证明时（清单的配置类型是 `application/vnd.oci.empty.v1+json`），阿里云会以 `unknown manifest class` 拒绝整个镜像。脚本会自动去掉证明、只留平台镜像：平台镜像的 digest 不变，索引的 digest 和源不同。
-- 中途失败可以直接重跑，已传完的层会跳过。要几分钟以上的放后台运行，并把输出写进日志。
-- 登录被拒绝时只试一次就停（退出码 4），不要反复重试，让用户核对 `autoflow pass` 里的密码。
-- 实测 🔍（Docker Hub → 阿里云北京）：Dev Spaces 上 `pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime` 共 3.53 GB，195 秒，平均上传 18 MB/s；多层并行时最高 45 MB/s，只剩一个 2.3 GB 的大层时稳定在 13 MB/s，总时间主要取决于最大的那一层。
-- Cloud Shell 的速度不稳定，可能和分到哪个地区的机器有关：有一次在美国，上传到阿里云北京只有约 40 KB/s，9 MB 的镜像传了近 4 分钟 🔍；另一次 `ubuntu:26.04`（12 个清单）约 40 秒。开始后先看前几行速度，明显太慢就停下，7 GB 以内的改用 `--via devspaces`。
-- 📝 未验证：10 GB 以上的镜像；Cloud Shell 非交互会话 40 分钟的上限会不会打断长时间复制。
-
-### 本机拉不到镜像时，经它中转
-
-本机拉公开镜像（`podman pull` / `podman build` 的 `FROM` / `skopeo copy`）遇到超时、连接被拒、TLS 握手失败、Docker Hub 限流（`toomanyrequests`），或慢到不可用时，优先考虑这个办法，不要反复重试，也不要去找来源不明的镜像站：
-
-```bash
-image-sync.sh docker.io/library/ubuntu:26.04 registry.cn-beijing.aliyuncs.com/gh-mirror/ubuntu:26.04
-podman pull registry.cn-beijing.aliyuncs.com/gh-mirror/ubuntu:26.04
-podman tag registry.cn-beijing.aliyuncs.com/gh-mirror/ubuntu:26.04 docker.io/library/ubuntu:26.04   # 可选：让 Dockerfile、清单里的原名直接可用
-```
-
-- 先看报错：`manifest unknown`、没有对应平台、`unauthorized` 是镜像名、架构或权限的问题，中转也解决不了，按「排障」处理。
-- 中转前先告诉用户一声：会在 `gh-mirror` 里新增哪个镜像和 tag。只新增、不覆盖；被拒绝说明已有同名但内容不同的 tag，按上面的规则问用户。
-- `gh-mirror` 下只用一层名字。不同来源会重名时带上组织名，例如 `docker.io/bitnami/redis` 写成 `gh-mirror/bitnami-redis`。
-- 重新打原名的 tag 前，先用 `podman images` 看本机有没有同名镜像，有就不要覆盖。
-- 实测 `gh-mirror/ubuntu` 不登录就能拉（1.5 秒）。新建的仓库在阿里云上可能是私有的，拉取报 `unauthorized` 时，让用户在终端 `podman login registry.cn-beijing.aliyuncs.com`，或在阿里云控制台把它设为公开。
-- 集群节点拉不到公开镜像时也可以这样中转，但改工作负载的 `image:` 是集群变更，按规则先批准。
-
-## 导出成文件（离线环境）
-
-skopeo 的源和目标都是「传输方式:位置」，常用的几种：
-
-| 写法 | 是什么 | 用途 |
-|---|---|---|
-| `docker://<镜像>` | 镜像仓库 | 最常用 |
-| `docker-archive:<文件>.tar:<镜像名:tag>` | `docker save` 格式的 tar | `podman load`、`docker load`、`ctr images import`、`kind load image-archive` 都认；只能放单个平台 |
-| `oci-archive:<文件>.tar:<tag>` | OCI 布局的 tar | 配合 `--all` 放多架构（实测） |
-| `oci:<目录>:<tag>` / `dir:<目录>` | 目录形式 | 调试、逐层查看 |
-
-本机的 skopeo 读不到 podman 的镜像库：它在 `podman machine` 虚拟机里，`containers-storage:` 只在虚拟机内可用。podman 的镜像和本机之间用归档文件或临时 registry 交换，见 `references/build.md`。
-
-```bash
-skopeo copy --override-os linux --override-arch amd64 docker://<镜像> docker-archive:/path/app.tar:<镜像名:tag>
-skopeo inspect docker-archive:/path/app.tar | jq '{Architecture, Os, Layers: (.Layers | length)}'   # 确认导出的是要的平台
-shasum -a 256 /path/app.tar                                                                          # 传输后在对端再算一次核对（Linux 上是 sha256sum）
-```
-
-- 导出前先说大小和存放位置；文件放 scratchpad 或用户指定的目录，不要放进 Git 仓库。
-- `docker-archive` 里写的 `<镜像名:tag>` 就是导入后镜像的名字，要和 Pod 清单里的 `image:` 完全一致（包括 `docker.io/library/` 这样的前缀），否则导入了也匹配不上。
+- 数据不经过本机；默认在 Cloud Shell 执行，太慢或用不了时加 `--via devspaces`。
+- 目标 tag 已存在且内容不同时会拒绝，用户同意覆盖后才加 `--overwrite`。
+- 退出码 4 是登录被拒绝：不要重试。
 
 ## 登录私有仓库
 
@@ -175,8 +122,8 @@ shasum -a 256 /path/app.tar                                                     
 | 容器一启动就 `exec format error` | 镜像架构和节点不一致：常见于把单架构镜像推到了本该多架构的 tag 上 | 看镜像的平台和节点的 `kubectl get node -o wide`（ARCH 需 `-L kubernetes.io/arch`）；重新按多架构构建或复制时加 `--all` |
 | `unauthorized`、`denied`、`authentication required` | 没登录、账号没权限，或 Pod 所在 namespace 没有 `imagePullSecrets` | 本机 `skopeo login --get-login <仓库>`；集群里看 Pod 的 `imagePullSecrets` 和对应 secret 是否在同一个 namespace |
 | `x509: certificate signed by unknown authority` | 仓库用了私有 CA 或自签证书 | 问清是哪个仓库、用什么证书；配 CA（skopeo 的 `--cert-dir`，containerd 的 `certs.d`），不要直接关掉校验 |
-| `toomanyrequests` | Docker Hub 的匿名拉取限流 | 公开镜像用「本机拉不到镜像时，经它中转」；或登录后再拉 |
-| `i/o timeout`、`connection refused`、`TLS handshake timeout` | 到仓库的网络不通（docker.io、gcr.io、ghcr.io 在部分网络下都可能） | 公开镜像优先用「本机拉不到镜像时，经它中转」。不要猜镜像源地址：要用代理或镜像源时问用户。skopeo 认 `HTTPS_PROXY` 和 `registries.conf` 里的 mirror；containerd 在 `certs.d/<仓库>/hosts.toml` 里配 |
+| `toomanyrequests` | Docker Hub 的匿名拉取限流 | 公开镜像按 `references/sync.md` 中转；或登录后再拉 |
+| `i/o timeout`、`connection refused`、`TLS handshake timeout` | 到仓库的网络不通（docker.io、gcr.io、ghcr.io 在部分网络下都可能） | 公开镜像优先按 `references/sync.md` 中转。不要猜镜像源地址：要用代理或镜像源时问用户。skopeo 认 `HTTPS_PROXY` 和 `registries.conf` 里的 mirror；containerd 在 `certs.d/<仓库>/hosts.toml` 里配 |
 | 复制后两边 digest 不一样 | 没加 `--all`（只复制了一个平台），或途中转换了清单格式 / 压缩方式 | 加 `--all --preserve-digests` 重新复制；先比的是同一层的 digest |
 | 镜像明明导入了，Pod 还是去拉 | `imagePullPolicy: Always`（含 `latest`）、名字不完全一致、导入到了别的 containerd namespace，或导入的不是 Pod 所在节点 | `crictl images` 在 Pod 所在节点上看；对照 Pod 清单里的 `image:` |
 | skopeo 带 `--all` 往 `docker-archive:` 复制时失败 | `docker-archive` 只能放单个平台（未在本机实测报错原文） | 用 `--override-os` / `--override-arch` 选一个平台，或改用 `oci-archive:` 加 `--all` |

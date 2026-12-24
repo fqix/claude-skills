@@ -35,11 +35,11 @@ autoflow exec teleport -- kubectl --kubeconfig <文件> get pods -n <ns>
 
 ## 秘密
 
-秘密在 KeePass 数据库的 `teleport` 条目里：Password 是 Teleport 密码（配置里的 `teleport_pw`），`otp` 字段是 TOTP 种子（`teleport_otp`）。autoflow 只在应答那一刻取值并写进 pty，输出里屏蔽成 `******`。不要 echo 或打印这些值，不要读钥匙串里的数据库口令，也不要让用户把密码或种子贴进对话。
+秘密在 KeePass 数据库的 `teleport` 条目里：Password 是 Teleport 密码（`teleport_pw`），`otp` 字段是 TOTP 种子（`teleport_otp`）。autoflow 只在应答那一刻取值，输出里屏蔽成 `******`。
 
-登录前确认秘密读得到（只显示长度）：`autoflow secrets check teleport_pw teleport_otp`。全部 ✅ 再登录；报错时什么都还没发送，按 `autoflow` skill 的 `references/keepass.md` 的报错对照处理，不要重试，也不要绕过。
-
-更换密码或 OTP 种子也按那个文件的「更换登录的密码和 OTP 种子」做，会改写库里唯一的副本，要先给用户看命令、等批准。
+- 登录前确认读得到（只显示长度）：`autoflow secrets check teleport_pw teleport_otp`。全部 ✅ 再登录；报错时什么都还没发送，不要重试，也不要绕过。
+- 不要打印这些值，不要读钥匙串里的数据库口令，也不要让用户把密码或种子贴进对话。
+- 报错对照、更换密码或 OTP 种子：按 `autoflow` skill 的 `references/keepass.md` 的「更换登录的密码和 OTP 种子」做（会改写库里唯一的副本，先等批准）。
 
 ## kubectl 经 Teleport
 

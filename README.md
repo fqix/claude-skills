@@ -40,7 +40,7 @@ ln -sfn ~/github/claude-skills ~/.claude/skills/my-skills
 |---|---|---|
 | [global/CLAUDE.user.md](global/CLAUDE.user.md) | `~/.claude/CLAUDE.md` | 用户级指令：工作方式、进度输出与 Emoji 约定、需要批准的操作（K8s、SSH、Cloud Shell、Git / GitHub、AI 任务、依赖）、提交规范；skill 由 Claude Code 按描述触发，这里不重复列出 |
 | [global/rules/](global/rules/) | `~/.claude/rules` | 按 `paths` 匹配文件后才加载的规则：Go、Operator / Controller、VS Code 插件 |
-| [global/hooks/](global/hooks/) | `~/.claude/hooks` | PreToolUse hook：`git commit` 前跑 commit-check 的暂存区扫描，有 ❌ 项就拦住；kubectl / helm 变更落在非 kind 集群时弹确认框 |
+| [global/hooks/](global/hooks/) | `~/.claude/hooks` | PreToolUse hook：`git commit` 前跑 commit-check 的暂存区扫描，有 ❌ 项就拦住；kubectl / oc / helm 变更落在非 kind 集群时弹确认框 |
 
 ```bash
 mkdir -p ~/.claude
@@ -196,7 +196,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 
 ### 依赖
 
-- [DBX](https://github.com/t8y2/dbx) 桌面应用，以及它安装的 `~/.dbx/bin/dbx-mcp`，注册为 Claude Code MCP server：`claude mcp add --scope user dbx -- ~/.dbx/bin/dbx-mcp`；skill 中的行为说明按 dbx-mcp 0.4.151 实测和源码核实
+- [DBX](https://github.com/t8y2/dbx) 桌面应用，以及它安装的 `~/.dbx/bin/dbx-mcp`，注册为 Claude Code MCP server：`claude mcp add --scope user dbx -- ~/.dbx/bin/dbx-mcp`；skill 中的行为说明按 dbx-mcp 0.4.154 核对
 - Python 3（`dbx-info.py` 只用标准库）
 
 ### 要点
@@ -210,7 +210,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 
 ### 依赖
 
-- [Theseus](https://github.com/fqix/theseus) 桌面应用，以及它安装的 `~/.theseus/bin/theseus-mcp`，注册为 Claude Code MCP server：`claude mcp add --scope user theseus -- ~/.theseus/bin/theseus-mcp`；skill 中的行为说明按 Theseus 0.5.0 的源码核对
+- [Theseus](https://github.com/fqix/theseus) 桌面应用，以及它安装的 `~/.theseus/bin/theseus-mcp`，注册为 Claude Code MCP server：`claude mcp add --scope user theseus -- ~/.theseus/bin/theseus-mcp`；skill 中的行为说明按 Theseus 0.11.0 的源码核对
 
 ### 要点
 
@@ -249,7 +249,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - `cs.sh run --env A,B` 把本机环境变量经 ssh 的标准输入带过去，不进命令行、不写磁盘
 - 从不传 `--authorize-session`，Cloud Shell 里拿不到本机 gcloud 凭据，也就无法在里面创建 GCP 资源
 - Cloud Shell 非交互会话 40 分钟后结束，只有 `$HOME`（5 GB）持久；长任务用 `cs.sh bg` 放进 tmux，并用 `status` / `logs` 跟进
-- Dev Spaces 的登录信息写在单独的 `~/.kube/devspaces.config`，不动 `~/.kube/config`；token 24 小时过期，重新登录要在浏览器里授权。登录之外都用 `kubectl` 而不是 `oc`，这样 `guard.py` 才能对变更弹确认框
+- Dev Spaces 的登录信息写在单独的 `~/.kube/devspaces.config`，不动 `~/.kube/config`；token 24 小时过期，重新登录要在浏览器里授权。登录之外都用 `kubectl`
 - Developer Sandbox 在 IDE 里 30 分钟没有操作就停（`kubectl exec` 不算操作）、连续运行 12 小时删 Pod、账号 30 天到期删数据，不适合跑常驻服务
 
 ## container-image
@@ -279,6 +279,14 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - `staged-scan.py [--msg "<message>"]`：只读扫描暂存区新增的行和文件，匹配到凭据时只报位置和规则名，不打印内容；有 ❌ 项时退出码为 1
 - 不想进公开仓库的敏感词（公司域名、内部主机名等）写在 `commit-check/patterns.local`，每行一个 Python 正则，该文件已被 `.gitignore` 忽略
 - 「必须调用」和「不加 Co-Authored-By」这两条硬规则仍写在全局 CLAUDE.md 里：skill 按需加载，没触发时规则不能跟着失效
+
+## 测试
+
+```bash
+python3 -m unittest discover tests
+```
+
+只用标准库和 git，不访问网络和集群：检查 `guard.py` 会拦哪些命令、`staged-scan.py` 的规则、插件清单和 README 是否列全、文档里的相对链接、脚本语法和参数检查。CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）在 Linux 和 macOS 上跑同样的测试，外加 shellcheck。新增 skill 时要同时改 `plugin.json` 和上面的表格，漏了测试会失败。
 
 ## License
 

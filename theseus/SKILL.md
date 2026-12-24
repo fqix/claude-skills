@@ -9,7 +9,7 @@ Theseus 是一个桌面 Kubernetes 客户端，`theseus-mcp` 是它的 MCP serve
 1. **查集群**：怎样安全、准确地用这些工具拿信息。
 2. **连接与权限**：都在 Theseus 桌面应用里改，这里讲怎么核对。
 
-本 skill 的行为说明对照 Theseus 0.5.0 的源码；换版本后，涉及默认值、上限、工具名的结论要重新核对。
+本 skill 的行为说明对照 Theseus 0.11.0 的源码；换版本后，涉及默认值、上限、工具名的结论要重新核对。
 
 ## 开始前：弄清有哪些连接
 
@@ -27,12 +27,18 @@ Theseus 是一个桌面 Kubernetes 客户端，`theseus-mcp` 是它的 MCP serve
 
 | 要做什么 | 工具 |
 |---|---|
+| 不知道哪里有问题 | `theseus_health`：列出整个集群或一个 namespace 里不健康的对象、近 1 小时的 Warning 事件和告警 |
+| 知道对象，想知道为什么不正常 | `theseus_diagnose`：Pod、工作负载、Service、Ingress、PVC；给出可能的原因、证据和下一步。排障先用它 |
 | 列资源、取一个对象 | `theseus_get`：默认是和 `kubectl get` 一样的表格，`output=yaml` 看完整内容 |
-| 看一个对象和它的事件 | `theseus_describe`：YAML 加事件，排障先用它 |
-| 看日志 | `theseus_logs`：只取末尾若干行，不能持续跟踪；看上一次退出的容器加 `previous=true`；多容器的 Pod 要写 `container` |
+| 看一个对象和它的事件 | `theseus_describe`：YAML 加事件 |
+| 看日志 | `theseus_logs`：只取末尾若干行，不能持续跟踪；日志很长时用 `grep`（RE2 正则）在整份日志里找；看上一次退出的容器加 `previous=true`；多容器的 Pod 要写 `container` |
 | 看事件 | `theseus_events`：按 `kind` / `name` / `type=Warning` / `since` 过滤，新的在前 |
 | 看当前用量 | `theseus_top`：`kind` 是 `nodes` 或 `pods`，依赖 metrics-server |
-| 看历史用量 | `theseus_metrics`：依赖集群里的 Prometheus |
+| 看历史用量 | `theseus_metrics`：Pod、namespace、节点或整个集群，不用写 PromQL；依赖集群里的 Prometheus |
+| 查其他指标、看告警 | `theseus_query`（PromQL）、`theseus_alerts`；指标名和标签先用 `theseus_metric_names` 查，不要猜（例如 `keyword="vllm queue"`） |
+| 看 GPU | `theseus_gpus`：按资源和节点看申请与可用、谁占着卡、谁在等卡和原因；有 DCGM 时还有利用率、显存、温度 |
+| 节点磁盘满、驱逐、变慢 | `theseus_node_stats`：CPU、内存、磁盘、inode、PSI 和占用最多的 Pod；需要 nodes/proxy 权限 |
+| 看发布历史、比较两个版本 | `theseus_rollout_history`：写 `revision` 和 `compare_to` 看差异 |
 | 看 Helm release | `theseus_helm_releases`：要读 Secret，账号没有权限时会失败 |
 | 找资源类型、看字段含义 | `theseus_api_resources`、`theseus_explain`，不要凭印象猜 CRD 名和字段 |
 
@@ -50,7 +56,8 @@ Theseus 是一个桌面 Kubernetes 客户端，`theseus-mcp` 是它的 MCP serve
 
 **只读与写操作**
 - 生产连接和 `ssh-kubectl` 连接在任何设置下都只读，返回 `THESEUS_READ_ONLY`。只读是防线，不是许可：不要改用 kubectl 等其他途径绕过。
-- 默认没有写工具。用户开放了 `theseus_apply` / `theseus_scale` / `theseus_rollout_restart` / `theseus_delete` 时，仍按全局 CLAUDE.md 的批准规则走：先用 `dry_run=true` 预览，把作用对象和差异给用户看，等批准后再执行。
+- 默认没有写工具。用户开放了写工具（`theseus_apply` / `scale` / `rollout_restart` / `rollout_undo` / `delete` / `exec` / `run` / `helm_install` / `helm_uninstall`）时，仍按全局 CLAUDE.md 的批准规则走：先用 `dry_run=true` 预览，把作用对象和差异给用户看，等批准后再执行。`theseus_exec` 即使只跑只读命令也算写工具。
+- 执行时 Theseus 还会弹框让用户确认。返回 `THESEUS_NOT_CONFIRMED` 表示用户没有同意，或客户端弹不出框：停下来告诉用户，不要重试，也不要改用 kubectl。
 - `force_conflicts` 会抢走别的管理者（例如 Argo CD、Helm）拥有的字段，只在用户明确同意后使用。
 
 **数据与隐私**
@@ -82,6 +89,7 @@ Theseus 是一个桌面 Kubernetes 客户端，`theseus-mcp` 是它的 MCP serve
 
 **MCP 权限**：在「设置 → MCP 访问」里改，`theseus-mcp` 每次调用都重新读取。
 - 默认最严：只读，一个连接都不开放；新建的连接也不会自动开放。
+- 写工具、`theseus_node_logs`（节点系统日志），以及 Tekton、KubeVirt、Kiali、Loki、Tempo 的工具默认不开，要用时由用户勾选。
 - 连接名建议和环境清单（`envs` skill）里的 `id` 一致，用备注写清是哪个环境；备注会给 MCP 客户端看到，不要写密码。
 - 生产集群标为「生产」，任何途径都不能从 Theseus 修改它。
 - 限制只管得住经过 Theseus 的请求，开放给 MCP 的连接最好用只读权限的 kubeconfig。

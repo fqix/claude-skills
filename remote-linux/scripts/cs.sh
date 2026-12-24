@@ -76,6 +76,7 @@ rpath() {
   local re='^~?[A-Za-z0-9._/+@=,-]*$'
   [ "${2:-}" = glob ] && re='^~?[A-Za-z0-9._/+@=,*?-]*$'
   [[ -n "$1" && "$1" =~ $re ]] || die "远端路径只能包含字母、数字和 . _ / + @ = , -（可以 ~ 开头）：'$1'"
+  # shellcheck disable=SC2088  # ~ 留给远端 shell 展开
   case "$1" in /*|'~'*) printf '%s' "$1" ;; *) printf '~/%s' "$1" ;; esac
 }
 
@@ -119,6 +120,7 @@ n=$(ls ~/.cs-jobs/*.sh 2>/dev/null | wc -l); echo "📊 后台任务记录 $n �
     [ -e "$1" ] || die "本地不存在：$1"
     dir=$(rpath "${2:-.}") || exit 2
     # 先建目录，保证结果总是 <远端目录>/<basename>（scp -r 在目标不存在时会改名复制）
+    # shellcheck disable=SC2088
     [ "$dir" = "~/." ] || remote "mkdir -p $dir" || exit $?
     scp_q "localhost:$1" "cloudshell:$dir/"
     ;;

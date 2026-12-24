@@ -4,13 +4,13 @@
   "skills": [
     "./ai-infra",
     "./autoflow",
-    "./cloud-shell",
     "./commit-check",
     "./container-image",
     "./dbx",
     "./envs",
     "./infra-troubleshoot",
     "./jumpserver",
+    "./remote-linux",
     "./repo-setup",
     "./teleport",
     "./theseus"

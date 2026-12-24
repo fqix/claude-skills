@@ -80,7 +80,7 @@
 
 ### 容器与 Google Cloud Shell（测试环境）
 - 构建镜像、运行容器用本机的 podman（容器跑在 `podman machine` 虚拟机里），不在本机装 docker；装包试验、验证安装脚本优先放进一次性容器（`podman run --rm`），不污染本机；用法见 `my-skills:container-image` skill
-- 需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身等），或要跑来源不明的镜像 / 脚本时，在 Google Cloud Shell 里执行；用法见 `my-skills:cloud-shell` skill
+- 需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身等），或要跑来源不明的镜像 / 脚本时，在 Google Cloud Shell 里执行；用法见 `my-skills:remote-linux` skill
 - Cloud Shell 内的测试操作可直接执行，不受上面「SSH 与远程主机」的批准限制；但不在里面存放凭据、token 或公司内网信息
 - ❗ **不创建任何付费资源**：不执行 `gcloud compute / container / run / functions / sql / ...` 的 create / deploy，不 `gcloud services enable`，不建 GCS bucket / Artifact Registry 仓库，不往 GCR / AR 推镜像，不创建项目、不动 billing；需要时先说明可能的费用并问我
 

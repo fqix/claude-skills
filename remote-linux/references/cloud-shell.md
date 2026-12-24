@@ -1,13 +1,8 @@
----
-name: cloud-shell
-description: 把需要原生 x86_64、一台完整干净的 Linux 机器（systemd、docker 本身、改系统配置）或要跑来源不明的镜像 / 脚本的测试放到免费的 Google Cloud Shell（Ubuntu amd64，自带 docker）里执行，不污染本机。凡是 podman 的 amd64 模拟太慢或行为不一致、要在干净 Linux（amd64）上复现问题、验证会改系统的安装脚本、需要一台临时 Linux 机器，或用户提到 Cloud Shell / gcloud cloud-shell 时都应使用。也覆盖往 Cloud Shell 传文件、后台长任务、清理，以及「不创建任何付费 GCP 资源」的约束。普通的构建镜像、试运行容器、在一次性容器里装包试验，用本机的 podman，见 container-image skill。
----
-
-# Google Cloud Shell 测试环境
+# Google Cloud Shell
 
 Cloud Shell 是 Google 免费提供的临时 Linux VM（实测 Ubuntu 24.04，x86_64）。实测规格是 4 vCPU、16 GB 内存，自带 docker、tmux、git、go、python3、kubectl、helm，没有 kind。适合跑一次性测试，跑完即丢。
 
-脚本：`${CLAUDE_SKILL_DIR}/scripts/cs.sh`（下文简称 `cs.sh`），`cs.sh help` 查看用法。
+脚本是本 skill 的 `scripts/cs.sh`（完整路径见 SKILL.md，下文简称 `cs.sh`），`cs.sh help` 查看用法。
 
 | 子命令 | 作用 |
 |---|---|
@@ -46,16 +41,15 @@ Cloud Shell 里的测试操作可以直接执行，不需要按「SSH 与远程�
 
 ## 硬性约束
 
+SKILL.md 的「共同约束」同样适用；违反 Cloud Shell 条款（挖矿、网络扫描等）会导致账号的 Cloud Shell 被禁用。
+
 - **不创建任何付费资源**：
   - 不执行任何 `gcloud ... create|deploy|enable`，例如 compute、container（GKE）、run、functions、sql、`services enable`。
   - 不建 GCS bucket 或 Artifact Registry 仓库，不往 GCR / AR 推镜像。
   - 不创建项目，不动 billing。
   - 确实需要时，先说明用途和可能的费用，等用户批准。
 - **不加 `--authorize-session`**：不把本机的 gcloud 凭据带进 Cloud Shell，这样里面的 gcloud 本来就无权操作项目。`cs.sh` 从不传这个参数。
-- **不往外推送**：未经用户同意，不 `docker push`、`git push`，也不发布任何东西。
-- **不违反 Cloud Shell 条款**：不挖矿，不做网络扫描（违反会导致账号的 Cloud Shell 被禁用），不长期跑对外服务。
-- **不存放凭据**：不往 Cloud Shell 放凭据、token、公司内网地址或配置。`$HOME` 会持久保存。
-  - 任务确实要用凭据、用户也同意时，用 `cs.sh run --env` 以环境变量传入，不写磁盘；工具自己要写登录文件的，指到内存盘 `/dev/shm`，并用 `trap` 在退出时删除。同步镜像到私有仓库已经按这个做好了，见 `container-image` skill 的 `image-sync.sh`。
+- **传凭据只用 `cs.sh run --env`**：`$HOME` 会持久保存，不要写在里面。工具自己要写登录文件的，指到内存盘 `/dev/shm`，并用 `trap` 在退出时删除。同步镜像到私有仓库已经按这个做好了，见 `container-image` skill 的 `image-sync.sh`。
 
 ## 限制（据官方 quotas-limits / how-cloud-shell-works 文档）
 

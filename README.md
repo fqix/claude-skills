@@ -12,8 +12,8 @@
 | [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本、对比两个环境的镜像并列出相差的提交 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
-| [cloud-shell](cloud-shell/) | 把需要原生 amd64、干净 Linux 机器或来源不明的测试放到免费的 Google Cloud Shell 执行：跑命令（回传退出码）、传文件、tmux 后台任务、清理；不创建付费资源 |
-| [container-image](container-image/) | 容器镜像：用 skopeo 不拉取就查看（tag、digest、平台、大小）、在仓库之间复制和同步（多架构、保持 digest）、经 Cloud Shell 把公开镜像同步到私有仓库、导出离线包、登录私有仓库，用 podman 构建和试运行，导入 kind / containerd，排查拉不到镜像 |
+| [remote-linux](remote-linux/) | 两套免费的远程 Linux 环境，按需选用：Google Cloud Shell（原生 amd64、root 和 docker，跑命令、传文件、tmux 后台任务，不创建付费资源）和 OpenShift Dev Spaces（含红帽 Developer Sandbox，登录、执行命令、时间限制、调整资源、接入 VS Code） |
+| [container-image](container-image/) | 容器镜像：用 skopeo 不拉取就查看（tag、digest、平台、大小）、在仓库之间复制和同步（多架构、保持 digest）、经 Cloud Shell 或 Dev Spaces 把公开镜像同步到私有仓库、导出离线包、登录私有仓库，用 podman 构建和试运行，导入 kind / containerd，排查拉不到镜像 |
 | [commit-check](commit-check/) | git commit 前的检查流程：测试、`/code-review`、暂存区扫描（凭据、内网地址、调试代码、大文件、生成文件同步）、review 结论、Conventional Commits 且不加署名 |
 | [repo-setup](repo-setup/) | 按统一约定检查和配置自己的 GitHub 仓库（合并方式、规则集、Actions 权限、Dependabot），接入 [fqix/.github](https://github.com/fqix/.github) 里公共的 `/lgtm` `/approve` 合并工作流 |
 
@@ -234,35 +234,39 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - `envs.py` 对集群只执行 `kubectl get`。`diff` 按 Deployment 名对齐两个环境、比较镜像 tag；tag 以 `-<短提交号>` 结尾且本机有同名仓库时，列出谁落后、差哪些提交
 - 不提供包装 kubectl 的命令：变更要原样写出完整命令，这样批准规则和 `guard.py` 才看得到
 
-## cloud-shell
+## remote-linux
+
+`SKILL.md` 只写怎么选和共同约束，两套环境的用法分别在 `references/` 里，用到时再读。
 
 ### 依赖
 
-- 本机安装并登录 [gcloud CLI](https://cloud.google.com/sdk/docs/install)（`gcloud auth login`），首次 `gcloud cloud-shell ssh` 会生成 `~/.ssh/google_compute_engine`
-- Cloud Shell 本身免费，默认每周 50 小时配额
+- Google Cloud Shell：本机安装并登录 [gcloud CLI](https://cloud.google.com/sdk/docs/install)（`gcloud auth login`），首次 `gcloud cloud-shell ssh` 会生成 `~/.ssh/google_compute_engine`。Cloud Shell 本身免费，默认每周 50 小时配额
+- OpenShift Dev Spaces：`kubectl`、只用来登录的 `oc`（`brew install openshift-cli`），以及一个账号，例如免费的 [Developer Sandbox](https://developers.redhat.com/developer-sandbox)
 
 ### 要点
 
 - `gcloud cloud-shell ssh --command` 不传递远端退出码（总是 0），非交互执行也不加载 login profile（`go` 不在 PATH）；`cs.sh run` 用标记行回传退出码，并从 login shell 取 PATH
 - `cs.sh run --env A,B` 把本机环境变量经 ssh 的标准输入带过去，不进命令行、不写磁盘
 - 从不传 `--authorize-session`，Cloud Shell 里拿不到本机 gcloud 凭据，也就无法在里面创建 GCP 资源
-- 非交互会话 40 分钟后结束，只有 `$HOME`（5 GB）持久；长任务用 `cs.sh bg` 放进 tmux，并用 `status` / `logs` 跟进
+- Cloud Shell 非交互会话 40 分钟后结束，只有 `$HOME`（5 GB）持久；长任务用 `cs.sh bg` 放进 tmux，并用 `status` / `logs` 跟进
+- Dev Spaces 的登录信息写在单独的 `~/.kube/devspaces.config`，不动 `~/.kube/config`；token 24 小时过期，重新登录要在浏览器里授权。登录之外都用 `kubectl` 而不是 `oc`，这样 `guard.py` 才能对变更弹确认框
+- Developer Sandbox 在 IDE 里 30 分钟没有操作就停（`kubectl exec` 不算操作）、连续运行 12 小时删 Pod、账号 30 天到期删数据，不适合跑常驻服务
 
 ## container-image
 
 ### 依赖
 
 - [skopeo](https://github.com/containers/skopeo)（`brew install skopeo`）和 `jq`：查看、复制、同步、导出镜像都靠它，不需要 docker 守护进程
-- 构建和试运行用 [podman](https://podman.io)（`brew install podman`，再 `podman machine init` / `start`）；需要原生 amd64 或干净 Linux 机器时按 `cloud-shell` skill 放到 Cloud Shell
+- 构建和试运行用 [podman](https://podman.io)（`brew install podman`，再 `podman machine init` / `start`）；需要原生 amd64 或干净 Linux 机器时按 `remote-linux` skill 放到 Cloud Shell
 - 可选：`kind`（把镜像装进本地集群）
-- 可选：`image-sync.sh` 在 Cloud Shell 里执行，依赖 `cloud-shell` skill 和本机的 autoflow；autoflow 和 skopeo 会在那边自动安装
+- 可选：`image-sync.sh` 依赖 `remote-linux` skill 和本机的 autoflow（密码存在 `autoflow pass` 里）；Cloud Shell 里缺 skopeo 时会自动安装，Dev Spaces 要用自带 skopeo 的镜像
 
 ### 要点
 
 - 在 macOS 上 skopeo 默认按本机平台 `darwin/arm64` 找镜像，多数镜像没有：查看时加 `--override-os linux --override-arch <架构>`，复制时加 `--all`
 - 判断「是不是同一个镜像」比 digest，不比 tag：`skopeo inspect --raw … | skopeo manifest-digest /dev/stdin` 与平台无关
 - 写镜像仓库（复制、同步、推送、删除）和改远程节点都要先批准；仓库密码不进命令行参数，用 `skopeo login` 或 autoflow 的 flow
-- `image-sync.sh <源> <目标>` 让 Cloud Shell 里的 autoflow 把公开镜像推到私有仓库：凭据取自本机 `autoflow pass` 里 URL 匹配的条目，只以环境变量传过去，不落盘；目标 tag 已存在且内容不同时默认拒绝。本机拉公开镜像超时或被限流时，也用它中转后再拉
+- `image-sync.sh <源> <目标>` 把公开镜像推到私有仓库，数据不经过本机，并输出实时速度。`--via cloudshell`（默认）送过去的是 `autoflow pass` 里的登录，`--via devspaces` 只送 10 分钟有效的临时令牌，都不落盘；目标 tag 已存在且内容不同时默认拒绝。本机拉公开镜像超时或被限流时，也用它中转后再拉
 
 ## commit-check
 

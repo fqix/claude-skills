@@ -27,7 +27,7 @@ description: 查看、复制、同步、离线搬运和构建容器镜像（Dock
 | 只读 | `skopeo inspect` / `list-tags` / `manifest-digest`、`crictl images`、`kubectl describe pod` | 直接执行 |
 | 下载到本机 | `skopeo copy docker://… docker-archive:…`、`podman pull` | 先算出大小（见「查看镜像」），告诉用户大小和存放位置；推理 / 训练镜像常常十几 GB，先问再下 |
 | 本机构建、试运行 | `podman build`、`podman run --rm` | 直接执行，规则见 `references/build.md` |
-| 写镜像仓库 | `skopeo copy` / `sync` 的目标是 `docker://…`、`podman push` / `podman manifest push`、给已有 tag 重新指向 | 先给用户看完整命令、源和目标，等批准。例外：用 `image-sync.sh` 往 `gh-mirror` 新增公开镜像，说一声就可以执行（见「经 Cloud Shell 同步公开镜像到私有仓库」）。覆盖已有 tag 会改变所有引用它的部署，要特别说明 |
+| 写镜像仓库 | `skopeo copy` / `sync` 的目标是 `docker://…`、`podman push` / `podman manifest push`、给已有 tag 重新指向 | 先给用户看完整命令、源和目标，等批准。例外：用 `image-sync.sh` 往 `gh-mirror` 新增公开镜像，说一声就可以执行（见「同步公开镜像到私有仓库」）。覆盖已有 tag 会改变所有引用它的部署，要特别说明 |
 | 删除 | `skopeo delete docker://…`、在仓库里删 tag / 版本 | 必须先问；说明删的是哪个 digest、哪些 tag 指向它、能不能恢复 |
 | 改节点或集群 | 在节点上 `ctr images import`、建 `imagePullSecrets` | kind 集群可以直接做；其他集群和通过 ssh 改远程节点，按全局规则先批准 |
 
@@ -82,22 +82,33 @@ skopeo sync --src docker --dest docker --all --preserve-digests --dry-run <源>/
 - 只要一部分 tag 时用 `--src yaml`，文件里可以按列表、正则（`images-by-tag-regex`）或语义化版本（`images-by-semver`）选，格式见 `man skopeo-sync` 的「YAML file content」。手册的例子把用户名密码写在 YAML 里，不要照做：凭据走 `skopeo login`。
 - 同步是批量写仓库：`--dry-run` 的输出连同目标一起给用户确认后再去掉 `--dry-run`。要对一组镜像并发复制并逐个核对 digest，可以用 autoflow 仓库的 `examples/skopeo.yaml`（见 `autoflow` skill）。
 
-## 经 Cloud Shell 同步公开镜像到私有仓库
+## 同步公开镜像到私有仓库
 
-把 Docker Hub、ghcr.io 等公开镜像搬到阿里云 ACR 这类私有仓库时，用 `${CLAUDE_SKILL_DIR}/scripts/image-sync.sh`：由 Cloud Shell 里的 autoflow 驱动 skopeo 拉取和推送，镜像数据不经过本机，也不受本机到 Docker Hub 的网络影响。
+把 Docker Hub、ghcr.io 等公开镜像搬到阿里云 ACR 这类私有仓库时，用 `${CLAUDE_SKILL_DIR}/scripts/image-sync.sh`：在远程环境里用 skopeo 拉取和推送，镜像数据不经过本机，也不受本机到 Docker Hub 的网络影响；每 10 秒打印一次上传、下载速度和进度。
 
 ```bash
 image-sync.sh docker.io/library/ubuntu:26.04 registry.cn-beijing.aliyuncs.com/gh-mirror/ubuntu:26.04
 ```
 
+用 `--via` 选在哪里执行（两套环境见 `remote-linux` skill）：
+
+| `--via` | 送过去的凭据 | 什么时候用 |
+|---|---|---|
+| `cloudshell`（默认） | 用户名和密码，登录会自动续期 | 默认；目标可以是任何支持 `skopeo login` 的私有仓库 |
+| `devspaces` | 只能读写目标仓库的临时令牌，**10 分钟过期** 🔍 | Cloud Shell 用不了、太慢，或用户指定时；只支持阿里云，适合 7 GB 以内的镜像。工作区要在运行，启动工作区要先批准 |
+
 - 两边都写全名 `<仓库地址>/<路径>:<tag>`。用户的阿里云镜像命名空间是 `registry.cn-beijing.aliyuncs.com/gh-mirror/`，没说目标时用 `gh-mirror/<镜像名>:<同样的 tag>`；没说 tag 时先查 `latest` 对应哪个版本，用具体的版本号。
 - 这是写镜像仓库：源、目标、tag 用户已经说清楚就直接执行，否则先确认。目标 tag 已存在时，内容相同会跳过复制并正常退出；内容不同会拒绝（退出码 1）并给出两边的 digest，告诉用户，同意覆盖后才加 `--overwrite`。
-- ❗ 凭据不落地：用户名和密码取自本机 `autoflow pass` 里 URL 等于目标仓库地址的条目（阿里云是 `aliyun-cr`），经 `cs.sh run --env` 作为环境变量送进 Cloud Shell，不写磁盘、不进命令行参数；skopeo 的登录文件放在内存盘 `/dev/shm`，退出时删除。不要改成在 Cloud Shell 里手动 `skopeo login`，那样登录会留在那边；也不要在对话里执行 `autoflow pass show`，它会把密码打印出来。
+- ❗ 凭据不落地：用户名和密码取自本机 `autoflow pass` 里 URL 等于目标仓库地址的条目（阿里云是 `aliyun-cr`），经标准输入送过去，不写磁盘；登录文件放在内存盘 `/dev/shm`，退出时删除。令牌在复制期间会出现在工作区容器的进程参数里。不要改成在远程环境里手动 `skopeo login`，那样登录会留在那边；也不要在对话里执行 `autoflow pass show`，它会把密码打印出来。
 - 换新的目标仓库、或脚本报没有对应的密码（退出码 2）时，让用户自己在终端运行 `autoflow pass add <名字> --user <用户名> --url <仓库地址>`。
-- 源镜像用匿名拉取，所以只适合公开镜像。公司内网仓库、需要登录的源从 Cloud Shell 访问不到，按上一节在本机复制。
-- flow 在 `scripts/image-sync.yaml`：登录、检查目标 tag、复制全部平台（`--all --preserve-digests`）、核对 digest。缺 autoflow 或 skopeo 时会自动安装：autoflow 装在 `$HOME`，会保留；skopeo 用 apt 装，VM 回收后下次重装。
+- 源镜像用匿名拉取，所以只适合公开镜像。公司内网仓库、需要登录的源从远程环境访问不到，按上一节在本机复制。
+- 复制全部平台（`--all --preserve-digests`），完成后核对 digest。缺 skopeo 时用 apt 自动安装（Cloud Shell 的 VM 回收后下次重装）。
+- 源镜像带有新版 BuildKit 的构建证明时（清单的配置类型是 `application/vnd.oci.empty.v1+json`），阿里云会以 `unknown manifest class` 拒绝整个镜像。脚本会自动去掉证明、只留平台镜像：平台镜像的 digest 不变，索引的 digest 和源不同。
+- 中途失败可以直接重跑，已传完的层会跳过。要几分钟以上的放后台运行，并把输出写进日志。
 - 登录被拒绝时只试一次就停（退出码 4），不要反复重试，让用户核对 `autoflow pass` 里的密码。
-- 实测（skopeo 1.13.3、autoflow v0.13.0）：`ubuntu:26.04` 共 12 个清单，约 40 秒。单次复制上限 30 分钟，几十 GB 的镜像没有试过。
+- 实测 🔍（Docker Hub → 阿里云北京）：Dev Spaces 上 `pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime` 共 3.53 GB，195 秒，平均上传 18 MB/s；多层并行时最高 45 MB/s，只剩一个 2.3 GB 的大层时稳定在 13 MB/s，总时间主要取决于最大的那一层。
+- Cloud Shell 的速度不稳定，可能和分到哪个地区的机器有关：有一次在美国，上传到阿里云北京只有约 40 KB/s，9 MB 的镜像传了近 4 分钟 🔍；另一次 `ubuntu:26.04`（12 个清单）约 40 秒。开始后先看前几行速度，明显太慢就停下，7 GB 以内的改用 `--via devspaces`。
+- 📝 未验证：10 GB 以上的镜像；Cloud Shell 非交互会话 40 分钟的上限会不会打断长时间复制。
 
 ### 本机拉不到镜像时，经它中转
 

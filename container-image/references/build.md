@@ -21,7 +21,7 @@ podman run --rm --platform linux/amd64 <镜像> <命令>   # 试运行指定平�
 
 - 用 `--rm`；要后台跑（`-d`）时起个 `--name`，用完 `podman stop` 掉。清理只删本次自己建的容器和镜像，不跑 `podman system prune` 或 `podman image prune` 这类会波及用户其他镜像的命令。
 - 虚拟机把本机的 `/Users`、`/private`、`/var/folders` 以可读写方式挂了进去，所以 `-v` 挂的本机目录容器能真的改到。只挂需要的目录，能只读就加 `:ro`；不要挂 `$HOME`、`~/.ssh`、`~/.kube`、`~/.config` 这类凭据目录，也不要把凭据通过 `-e` 传进容器。
-- 来源不明的镜像或脚本、要原生 x86_64（模拟太慢或行为不一致）、或必须是一台完全干净的机器时，才放到 Cloud Shell（`cloud-shell` skill）。
+- 来源不明的镜像或脚本、要原生 x86_64（模拟太慢或行为不一致）、或必须是一台完全干净的机器时，才放到 Cloud Shell（`remote-linux` skill）。
 - `-p` 发布端口时写成 `-p 127.0.0.1:<本机端口>:<容器端口>`：不写 IP 会在本机所有网卡上监听，局域网里的机器也能连进来。避开 5000：macOS 的「隔空播放接收器」（ControlCenter）在本机监听它，实测访问 `localhost:5000` 拿到的是它返回的 403。
 
 构建出来的镜像在虚拟机的镜像库里，往外送：

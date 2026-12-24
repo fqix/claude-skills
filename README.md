@@ -12,7 +12,7 @@
 | [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本、对比两个环境的镜像并列出相差的提交 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
-| [remote-linux](remote-linux/) | 两套免费的远程 Linux 环境，按需选用：Google Cloud Shell（原生 amd64、root 和 docker，跑命令、传文件、tmux 后台任务，不创建付费资源）和 OpenShift Dev Spaces（含红帽 Developer Sandbox，登录、执行命令、时间限制、调整资源、接入 VS Code） |
+| [remote-linux](remote-linux/) | 两套免费的远程 Linux 环境，按需选用：Google Cloud Shell（原生 amd64、root 和 docker，跑命令、传文件、tmux 后台任务，不创建付费资源）和 OpenShift Dev Spaces（含红帽 Developer Sandbox，登录、执行命令、用 podman 跑容器、时间限制、调整资源、接入 VS Code） |
 | [container-image](container-image/) | 容器镜像：用 skopeo 不拉取就查看（tag、digest、平台、大小）、在仓库之间复制和同步（多架构、保持 digest）、经 Cloud Shell 或 Dev Spaces 把公开镜像同步到私有仓库、导出离线包、登录私有仓库，用 podman 构建和试运行，导入 kind / containerd，排查拉不到镜像 |
 | [commit-check](commit-check/) | git commit 前的检查流程：测试、`/code-review`、暂存区扫描（凭据、内网地址、调试代码、大文件、生成文件同步）、review 结论、Conventional Commits 且不加署名 |
 | [repo-setup](repo-setup/) | 按统一约定检查和配置自己的 GitHub 仓库（合并方式、规则集、Actions 权限、Dependabot），接入 [fqix/.github](https://github.com/fqix/.github) 里公共的 `/lgtm` `/approve` 合并工作流 |

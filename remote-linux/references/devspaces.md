@@ -47,6 +47,20 @@ kubectl --kubeconfig ~/.kube/devspaces.config get devworkspace -o custom-columns
 - 退出码会原样传回，可以用 `-i` 从 stdin 传内容 🔍。
 - `port-forward` 建立要几秒（实测约 5 秒），等输出 `Forwarding from` 再连；用完关掉进程。
 
+## 跑容器和构建镜像
+
+工作区自带 rootless 的 podman 5.6.0 和 buildah，没有 docker。实测能拉镜像、`podman run`、容器内联网、用 Dockerfile 构建（构建时可以 `apk add` 装包）🔍：
+
+```bash
+podman --root /tmp/pt/root --runroot /tmp/pt/run run --rm docker.io/library/alpine:3.25.1 uname -m
+```
+
+- 默认存储在 `/home/user/.local/share/containers`，占 10Gi 的持久卷。临时测试像上面这样把存储放到 `/tmp`，Pod 重建后自动消失；同一次测试的 `run`、`build`、`rmi` 都要带同样的 `--root` 和 `--runroot`。
+- 需要装系统包时，在容器里装，不用动工作区本身。
+- 能这样用是因为集群给工作区开了用户命名空间（`container-run` SCC）🔍；别的集群不一定开，先跑一次上面的命令确认。
+- CPU 和内存受开发容器的上限约束（见下面「CPU、内存、存储」），构建大镜像前先看够不够。
+- 📝 未验证：`-p` 发布端口、`podman compose`、多架构构建、大镜像。
+
 ## 时间限制
 
 | 限制 | Developer Sandbox | 怎么查 |
@@ -69,9 +83,10 @@ kubectl --kubeconfig ~/.kube/devspaces.config get resourcequota,limitrange,pvc -
 ```
 
 - 长期运行的 Pod 看 `NotTerminating` 那条配额（Sandbox 上是 `compute-deploy`：limit 30 核 / 30Gi，request 3 核 / 30Gi）；存储总共 80Gi；GPU 是 0 🔍。
-- 没指定 CPU 时用 LimitRange 的默认值，只有 1 核。
+- 没指定时开发容器只有 1 核、1280Mi。**用户要求的规格是 2 核 8Gi**：新建工作区按下面的示例写；发现现有工作区更小时提醒用户，批准后再改。
+- 容器实际的上限会比写的多 0.5 核、1Gi，是编辑器加上去的（写 2 核 8Gi，实际 2500m / 9Gi）🔍。
 
-**新建时指定**：在仓库的 `devfile.yaml` 里写。只调 CPU 和内存也可以在链接后加参数：`https://devspaces.apps.<集群域名>/#<git 仓库地址>?cpuLimit=4&memoryLimit=8Gi`（[参数文档](https://docs.redhat.com/en/documentation/red_hat_openshift_dev_spaces/3.30/develop-assembly_optional_parameters_for_urls)）。
+**新建时指定**：在仓库的 `devfile.yaml` 里写。只调 CPU 和内存也可以在链接后加参数：`https://devspaces.apps.<集群域名>/#<git 仓库地址>?cpuLimit=2&memoryLimit=8Gi`（[参数文档](https://docs.redhat.com/en/documentation/red_hat_openshift_dev_spaces/3.30/develop-assembly_optional_parameters_for_urls)）。
 
 ```yaml
 schemaVersion: 2.2.0
@@ -84,7 +99,7 @@ components:
     container:
       image: quay.io/devfile/universal-developer-image:ubi9-latest
       cpuRequest: 500m
-      cpuLimit: "4"
+      cpuLimit: "2"
       memoryRequest: 2Gi
       memoryLimit: 8Gi
       volumeMounts:
@@ -98,9 +113,9 @@ components:
 **改现有的**（都要先批准）：
 
 ```bash
-# CPU / 内存：会重建 Pod，运行中的进程会中断。components/0 要先确认是开发容器
+# CPU / 内存：会重建 Pod（实测约 45 秒），运行中的进程会中断；之后每次启动都是这个配置。components/0 要先确认是开发容器
 kubectl --kubeconfig ~/.kube/devspaces.config --context <ctx> -n <ns> patch devworkspace <名字> --type=json \
-  -p '[{"op":"add","path":"/spec/template/components/0/container/cpuLimit","value":"4"},{"op":"add","path":"/spec/template/components/0/container/memoryLimit","value":"8Gi"}]'
+  -p '[{"op":"add","path":"/spec/template/components/0/container/cpuLimit","value":"2"},{"op":"add","path":"/spec/template/components/0/container/memoryLimit","value":"8Gi"}]'
 
 # 存储：只能扩大，不能缩小
 kubectl --kubeconfig ~/.kube/devspaces.config --context <ctx> -n <ns> patch pvc <PVC 名> --type=merge \
@@ -126,7 +141,7 @@ Sandbox 同时只能运行 1 个工作区（Che 托管版文档）。
   - 🔒 装之前告诉用户：插件会修改 `~/.ssh/config`，登录时写死了 `--insecure-skip-tls-verify`（2026-12 源码）。
 - **Remote Tunnels**：在工作区里运行独立版 `code` CLI 的 `./code tunnel`，只需要出站连接。微软服务条款和 GitHub / 微软账号授权都由用户自己确认。
 
-📝 未验证：两种接入方式都没有完整跑通过；devfile 和链接参数新建也没有实测；上面的 patch 只做过服务端 dry-run。第一次用时把结果告诉用户，并更新这里。
+📝 未验证：两种接入方式都没有完整跑通过；devfile 和链接参数新建也没有实测；扩存储只做过服务端 dry-run。第一次用时把结果告诉用户，并更新这里。
 
 ## 排障
 

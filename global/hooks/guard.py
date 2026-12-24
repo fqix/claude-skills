@@ -5,6 +5,7 @@
 2. kubectl / helm 变更：context 不是 kind- 开头，或判断不出 context 时，弹确认框（ask）。
 
 从 stdin 读 hook 输入（JSON），只看 tool_input.command，其余命令不做决定。
+autoflow exec <flow> -- 后面的命令按同样的规则检查。
 脚本自身出错时退出码是 1，Claude Code 当作非阻塞错误，命令照常执行。
 
 局限：只按字面解析命令。经 ssh、脚本文件、别名、带选项的 sudo / env（如 sudo -u x）
@@ -76,6 +77,17 @@ def strip_prefix(words):
         elif words[0] not in WRAPPERS:
             break
         words = words[1:]
+    return env, words
+
+
+def unwrap_exec(env, words):
+    """autoflow exec <flow> -- <命令>：真正执行的是 -- 后面的命令，取出来检查，环境变量照样继承。"""
+    while words and os.path.basename(words[0]) == "autoflow" and "exec" in words:
+        rest = words[words.index("exec"):]
+        if "--" not in rest:
+            break
+        inner, words = strip_prefix(rest[rest.index("--") + 1:])
+        env = {**env, **inner}
     return env, words
 
 
@@ -160,7 +172,7 @@ def main():
 
     blocks, asks = [], []
     for words in split_segments(command):
-        env, words = strip_prefix(words)
+        env, words = unwrap_exec(*strip_prefix(words))
         if not words:
             continue
         tool, args = os.path.basename(words[0]), words[1:]

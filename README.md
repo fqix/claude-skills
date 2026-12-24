@@ -9,7 +9,7 @@
 | [jumpserver](jumpserver/) | 自动完成 JumpServer SSH 的 MFA 登录并复用连接；底层调用 autoflow |
 | [dbx](dbx/) | 通过 [DBX](https://github.com/t8y2/dbx) 的 MCP 安全查库（选连接、先看结构、只读、控制行数、UTC 时区），以及核对 DBX 里的连接和 MCP 权限 |
 | [theseus](theseus/) | 通过 [Theseus](https://github.com/fqix/theseus) 的 MCP 查看 Kubernetes 集群（选连接、判断结果是否完整、只读、Secret 打码），以及管理 Theseus 里的连接、自动登录和 MCP 权限 |
-| [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本、对比两个环境的镜像并列出相差的提交 |
+| [envs](envs/) | 多套 Kubernetes 部署环境的清单（`envs.toml`：接入方式、namespace、登录方式、数据库源、MQ / Redis 等组件），按环境名检查访问、查部署版本 |
 | [ai-infra](ai-infra/) | 分布式训练、推理部署、GPU 调度、模型存储相关代码与配置的规范（Kubeflow Trainer、torchrun、Volcano、HAMi、vLLM / SGLang） |
 | [infra-troubleshoot](infra-troubleshoot/) | Kubernetes / GPU / 训练 / 推理故障的排障清单：调度、GPU、containerd、Cilium、NCCL、OOM |
 | [remote-linux](remote-linux/) | 两套免费的远程 Linux 环境，按需选用：Google Cloud Shell（原生 amd64、root 和 docker，跑命令、传文件、tmux 后台任务，不创建付费资源）和 OpenShift Dev Spaces（含红帽 Developer Sandbox，登录、执行命令、用 podman 跑容器、时间限制、调整资源、接入 VS Code） |
@@ -217,13 +217,13 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - 连接和 MCP 权限都在 Theseus 桌面应用里管理；凭据加密保存，密钥在系统钥匙串里
 - MCP 默认最严：只读，一个连接都不开放，Secret 的值打码
 - 需要 MFA 的环境，把 autoflow 的登录命令写进连接的「连接命令」，登录过期后会自动重新登录
-- 和 `envs` 的分工：日常查看用 Theseus；查部署版本、对比两个环境用 `envs.py`，Theseus 里没有的环境用它给出的 kubectl 前缀
+- 和 `envs` 的分工：日常查看用 Theseus；查部署版本用 `envs.py`，Theseus 里没有的环境用它给出的 kubectl 前缀
 
 ## envs
 
 ### 依赖
 
-- Python ≥ 3.11（`envs.py` 用标准库 `tomllib`）、`kubectl`、`git`
+- Python ≥ 3.11（`envs.py` 用标准库 `tomllib`）、`kubectl`
 - 环境清单 `~/.config/envs/envs.toml`，参照 [envs/envs.example.toml](envs/envs.example.toml) 新建；里面是内网主机名、namespace 等，放在仓库外，不入库
 
 ### 要点
@@ -231,7 +231,7 @@ hook 软链后还要在 `~/.claude/settings.json` 里注册才会运行。下面
 - 清单里每个 `[[envs]]` 是一套环境，`description` 写清楚是哪套环境，Claude 按环境名选，不凭印象拼主机和 namespace
 - 环境里的组件（Kafka、RabbitMQ、Redis 等）写成 `[[envs.components]]`：类型、地址、用途、访问方式；不写密码，只写凭据在哪里
 - 接入方式有两种：本机 `kubeconfig` / `context`，或者 `ssh` 到跳板机上执行 kubectl（JumpServer 后面的集群）；登录失效时按清单里的 `login` 走 `teleport` / `jumpserver` skill
-- `envs.py` 对集群只执行 `kubectl get`。`diff` 按 Deployment 名对齐两个环境、比较镜像 tag；tag 以 `-<短提交号>` 结尾且本机有同名仓库时，列出谁落后、差哪些提交
+- `envs.py` 对集群只执行 `kubectl get`
 - 不提供包装 kubectl 的命令：变更要原样写出完整命令，这样批准规则和 `guard.py` 才看得到
 
 ## remote-linux

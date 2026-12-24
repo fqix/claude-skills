@@ -1,12 +1,12 @@
 ---
 name: envs
-description: 管理多套部署环境（dev / test / staging / 预发 / 联调等 Kubernetes 环境）：维护环境清单 envs.toml（每个环境怎么接入、哪个 namespace、怎么登录、对应哪个数据库源、有哪些 MQ / Redis 等组件及其地址），按环境名检查能否访问、查某个环境部署了哪个版本、对比两个环境的镜像并列出相差的提交。凡是提到某个具体环境名、「环境上是不是最新代码」「两个环境一样吗」「某环境同步了没」「部署的是哪个版本 / 镜像」，要到某个环境看 Pod / 日志 / 事件、查某个环境的数据库，要找或连某个环境的 Kafka / RabbitMQ / RocketMQ / Redis 等中间件（地址、topic、消费组、key），环境登录失效，或者要新增 / 修改环境，都应使用，即使用户没说集群名或 namespace。
+description: 管理多套部署环境（dev / test / staging / 预发 / 联调等 Kubernetes 环境）：维护环境清单 envs.toml（每个环境怎么接入、哪个 namespace、怎么登录、对应哪个数据库源、有哪些 MQ / Redis 等组件及其地址），按环境名检查能否访问、查某个环境部署了哪个版本。凡是提到某个具体环境名、「环境上是不是最新代码」「部署的是哪个版本 / 镜像」，要到某个环境看 Pod / 日志 / 事件、查某个环境的数据库，要找或连某个环境的 Kafka / RabbitMQ / RocketMQ / Redis 等中间件（地址、topic、消费组、key），环境登录失效，或者要新增 / 修改环境，都应使用，即使用户没说集群名或 namespace。
 ---
 
-# envs：多环境清单与版本对比
+# envs：多环境清单与版本查询
 
 环境清单是一个 TOML 文件，每个 `[[envs]]` 描述一套环境：怎么接入（本机 kubeconfig，或先 ssh 到跳板机）、namespace、登录方式、对应的数据库源，以及环境里的组件（MQ、Redis 等中间件）。本 skill 分两部分：
-1. **使用**：按环境名拿到正确的接入方式，查版本、对比环境。
+1. **使用**：按环境名拿到正确的接入方式，查版本。
 2. **配置**：新增或修改环境。
 
 脚本：`${CLAUDE_SKILL_DIR}/scripts/envs.py`（下文简称 `envs.py`），需要 Python ≥ 3.11。对集群只执行 `kubectl get`。
@@ -16,7 +16,6 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 | `envs.py list` | 列出每个环境的说明、kubectl 前缀、登录方式、数据库连接名、组件 |
 | `envs.py check [环境 ...]` | 检查能否访问，默认检查全部；失败时给出该环境的登录方式，退出码 2 |
 | `envs.py versions <环境> [--filter 正则]` | 该环境各 Deployment 的镜像 tag、digest、就绪情况 |
-| `envs.py diff <环境A> <环境B> [--filter 正则]` | 对比两个环境的镜像；tag 不同时列出两边的 digest 和相差的提交 |
 
 清单默认在 `~/.config/envs/envs.toml`，所有命令都可以在子命令前加 `--config FILE` 换一个文件。
 
@@ -64,26 +63,19 @@ description: 管理多套部署环境（dev / test / staging / 预发 / 联调�
 - zsh 下 `custom-columns=...containers[0]...` 要加单引号，否则 `[0]` 会被当作通配符，报 `no matches found`。
 - 把前缀存进变量再 `$K get pod`，zsh 不会按空格拆开，会报 `no such file or directory`；要复用就写成函数。
 
-## 查版本、对比两个环境
+## 查版本
 
 ```bash
 ${CLAUDE_SKILL_DIR}/scripts/envs.py versions <环境>
-${CLAUDE_SKILL_DIR}/scripts/envs.py diff <环境A> <环境B>
-${CLAUDE_SKILL_DIR}/scripts/envs.py diff <环境A> <环境B> --filter '^myapp-api$'
+${CLAUDE_SKILL_DIR}/scripts/envs.py versions <环境> --filter '^myapp-api$'
 ```
 
-`diff` 按 Deployment 名对齐两边，比较 Pod 模板里第一个容器的镜像 tag。怎么看结果：
-- `✅` tag 一致，两边的 Pod 都已就绪，并且跑在模板镜像上。
-- `🟡` tag 一致，但有 Pod 还在旧镜像上或没有就绪，说明正在滚动或卡住了。过一会儿再跑一次；还卡着就看 Pod 的 Events。
-- `❌` 版本不一致：tag 不同，或者 tag 相同但模板里固定的 digest 不同。下面会列出两边实际运行的 digest。
-- `❓` 只有一边有这个 Deployment。
-
-tag 不同、tag 以 `-<短提交号>` 结尾、并且清单里设了 `repo_root` 时，脚本会到 `<repo_root>/<Deployment 名>` 这个本机仓库里判断谁落后，并列出相差的提交（找不到提交时会先 `git fetch` 一次）。
-
-汇报时给出两边的 tag，说清楚谁落后几个提交，并列出相差提交里和用户关心的功能有关的那几条。
+每行开头的标记：
+- `✅` Pod 都已就绪，并且跑在模板镜像上。
+- `🟡` 有 Pod 还在旧镜像上或没有就绪，说明正在滚动或卡住了。过一会儿再跑一次；还卡着就看 Pod 的 Events。
 
 读结果时注意：
-- 脚本只看 Deployment，不看 StatefulSet / DaemonSet；多容器的 Pod 只比第一个容器。
+- 脚本只看 Deployment，不看 StatefulSet / DaemonSet；多容器的 Pod 只看第一个容器。
 - 模板写成 `tag@sha256:…` 固定了 digest 时，Pod 的 `status.image` 只显示镜像 ID，要用 `imageID` 里的 digest 判断，脚本已经这样处理。
 - tag 相同不等于内容相同：tag 可以被重新推送。要确认是同一个镜像就比 `versions` 里的 digest。镜像是原样同步到另一个仓库的，digest 不变，可以跨仓库比较；各自重新构建的，digest 一定不同。
 - 核对某个提交是否已经部署：`git -C <仓库> merge-base --is-ancestor <要找的提交> <tag 里的提交> && echo 已包含`。
@@ -93,8 +85,7 @@ tag 不同、tag 以 `-<短提交号>` 结尾、并且清单里设了 `repo_root
 清单放在仓库外的 `~/.config/envs/envs.toml`。里面有内网主机名、namespace 等信息：不要提交，也不要把其中的内容抄进本 skill、README 或其他会入库的文件。示例见 skill 目录下的 `envs.example.toml`。
 
 **顶层字段**（都可选）
-- `filter`：`versions` / `diff` 默认只看名字匹配这个正则的 Deployment。
-- `repo_root`：本机代码仓库的根目录，用来比较提交先后。
+- `filter`：`versions` 默认只看名字匹配这个正则的 Deployment。
 
 **`[[envs]]` 字段**
 - 必填：`id`（环境名，命令里用它）、`namespace`
@@ -126,4 +117,3 @@ tag 不同、tag 以 `-<短提交号>` 结尾、并且清单里设了 `repo_root
 | 偶发 `etcdserver: request timed out`，或某次特别慢 | 集群 API 自己慢，不是登录问题；隔一会儿重试，仍然不行再告诉用户 |
 | `kubectl 没有任何输出` 或 `No resources found` | 清单里的 `namespace` 写错了，或者经跳板机时请求超时、退出码却是 0；先重试一次，再核对 namespace |
 | `kubectl 的输出不是 JSON` | 跳板机在输出前打印了横幅或提示；手工执行一次前缀命令看原始输出 |
-| `diff` 提示本机没有仓库 | `repo_root` 下没有和 Deployment 同名的仓库，只能比较 tag 和 digest；需要提交差异就让用户指出仓库位置 |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""按环境名查看和对比多套 Kubernetes 环境里的部署版本（只读）。
+"""按环境名查看多套 Kubernetes 环境里的部署版本（只读）。
 
 环境清单是一个 TOML 文件，每个环境一个 [[envs]] 块，格式见 skill 目录下的
 envs.example.toml。默认读 ~/.config/envs/envs.toml，可用 --config 指定别的文件。
@@ -8,12 +8,10 @@ envs.example.toml。默认读 ~/.config/envs/envs.toml，可用 --config 指定�
   envs.py list                    列出环境，以及各自的 kubectl 前缀、登录方式、数据库、组件
   envs.py check [环境 ...]        检查能否访问（默认全部环境）
   envs.py versions <环境>         该环境各 Deployment 的镜像和就绪情况
-  envs.py diff <环境A> <环境B>    对比两个环境的镜像；tag 不同时列出相差的提交
 
-versions / diff 可加 --filter <Deployment 名正则>，默认用配置里的 filter。
+versions 可加 --filter <Deployment 名正则>，默认用配置里的 filter。
 
-对集群只执行 kubectl get；tag 不同且本机仓库里找不到提交时，会对该仓库执行一次
-git fetch。只看 Deployment，镜像取 Pod 模板里的第一个容器。
+对集群只执行 kubectl get。只看 Deployment，镜像取 Pod 模板里的第一个容器。
 退出码: 0 正常，2 配置错误或环境访问失败。
 """
 import argparse
@@ -29,7 +27,6 @@ import tomllib
 DEFAULT_CONFIG = "~/.config/envs/envs.toml"
 ENV_KEYS = {"id", "description", "ssh", "kubeconfig", "context", "namespace", "login", "db", "components"}
 COMPONENT_KEYS = {"id", "type", "address", "description", "access"}
-SHA_RE = re.compile(r"-([0-9a-f]{7,40})$")
 
 
 def die(msg):
@@ -127,9 +124,8 @@ def load_config(path):
             conf = tomllib.load(f)
     except tomllib.TOMLDecodeError as e:
         die(f"{path} 解析失败：{e}")
-    for key in ("filter", "repo_root"):
-        if not isinstance(conf.get(key, ""), str):
-            die(f"{path} 的 {key} 要写成字符串")
+    if not isinstance(conf.get("filter", ""), str):
+        die(f"{path} 的 filter 要写成字符串")
     if not isinstance(conf.get("envs") or [], list):
         die(f"{path} 里的环境要写成 [[envs]]（两层方括号）")
     envs = {}
@@ -185,20 +181,6 @@ def fetch(env):
         elif it.get("kind") == "Pod":
             pods.append(it)
     return deploys, pods
-
-
-def fetch_all(envs, extra_steps=0):
-    steps = Steps(len(envs) + extra_steps)
-    data = []
-    for env in envs:
-        steps.start(f"拉取 {env.name} 的 Deployment 和 Pod")
-        try:
-            data.append(fetch(env))
-        except AccessError as e:
-            steps.fail(env, e)
-            sys.exit(2)
-        steps.ok()
-    return steps, data
 
 
 def split_image(image):
@@ -290,87 +272,6 @@ def print_table(headers, rows):
         print(f"{r[0] or '  '} {cells}  {r[-1]}".rstrip())
 
 
-def git(repo, *args):
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
-
-
-def git_relation(repo, na, a, nb, b):
-    """a、b 是环境 na、nb 上部署的提交；返回说明两者先后的若干行。"""
-    def has(c):
-        return git(repo, "cat-file", "-e", f"{c}^{{commit}}").returncode == 0
-
-    if not (has(a) and has(b)):
-        git(repo, "fetch", "-q", "origin")
-    missing = [c for c in (a, b) if not has(c)]
-    if missing:
-        return [f"❓ 本地仓库找不到提交 {', '.join(missing)}（已 fetch）：{repo}"]
-    out = []
-    for name, c in ((na, a), (nb, b)):
-        out.append(f"   {name}: {git(repo, 'log', '-1', '--format=%h %ci %an %s', c).stdout.strip()}")
-
-    def ancestor(x, y):
-        return git(repo, "merge-base", "--is-ancestor", x, y).returncode == 0
-
-    if ancestor(b, a):
-        rng, who = f"{b}..{a}", f"📌 {nb} 落后 {na}"
-    elif ancestor(a, b):
-        rng, who = f"{a}..{b}", f"📌 {na} 落后 {nb}"
-    else:
-        base = git(repo, "merge-base", a, b).stdout.strip()[:9]
-        out.append(f"📌 两边已分叉（merge-base {base}），各自独有的提交：")
-        for name, r in ((na, f"{b}..{a}"), (nb, f"{a}..{b}")):
-            for line in git(repo, "log", "--oneline", "--no-merges", r).stdout.splitlines()[:15]:
-                out.append(f"   [{name}] {line}")
-        return out
-    logs = git(repo, "log", "--oneline", rng).stdout.splitlines()
-    out.append(f"{who} {len(logs)} 个提交（{rng}）：")
-    out += [f"   {line}" for line in logs[:30]]
-    if len(logs) > 30:
-        out.append(f"   ... 其余 {len(logs) - 30} 个省略")
-    return out
-
-
-def compare(na, a, nb, b, pattern, repo_root):
-    """a、b 是 fetch() 的结果。返回 (表格行, 不一致服务的详情, 不一致个数)。"""
-    (a_dep, a_pods), (b_dep, b_pods) = a, b
-    rows, details, n_diff = [], [], 0
-    for n in sorted(x for x in set(a_dep) | set(b_dep) if pattern.search(x)):
-        da, db = a_dep.get(n), b_dep.get(n)
-        if not da or not db:
-            def tag_of(dep):
-                return split_image(main_image(dep))[1] if dep else "-"
-            rows.append(("❓", n, tag_of(da), tag_of(db), "只在一边存在"))
-            n_diff += 1
-            continue
-        _, ta, ga = split_image(main_image(da))
-        _, tb, gb = split_image(main_image(db))
-        pa, pb = pod_info(da, a_pods), pod_info(db, b_pods)
-        notes = [f"就绪 {ready(pa)} | {ready(pb)}"]
-        same = ta == tb and (not (ga and gb) or ga == gb)
-        mark = "✅" if same else "❌"
-        if ta == tb and not same:
-            notes.append("tag 相同，但模板里固定的 digest 不同")
-        for name, dep, pods in ((na, da, pa), (nb, db, pb)):
-            note = rollout_note(dep, pods)
-            if note:
-                mark = "🟡" if same else mark
-                notes.append(f"{name} 滚动中或异常：{note}")
-        rows.append((mark, n, ta or "-", tb or "-", "；".join(notes)))
-        if same:
-            continue
-        n_diff += 1
-        lines = [f"❌ {n}", f"   {na} digest {digests(pa)}", f"   {nb} digest {digests(pb)}"]
-        sa, sb = SHA_RE.search(ta), SHA_RE.search(tb)
-        if sa and sb and sa.group(1) != sb.group(1) and repo_root:
-            repo = os.path.join(repo_root, n)
-            if os.path.isdir(os.path.join(repo, ".git")):
-                lines += git_relation(repo, na, sa.group(1), nb, sb.group(1))
-            else:
-                lines.append(f"💡 本机没有仓库 {repo}，无法比较提交先后")
-        details.append(lines)
-    return rows, details, n_diff
-
-
 def cmd_list(conf, envs, args):
     for env in envs.values():
         print(f"{env.name}  {env.desc}".rstrip())
@@ -385,8 +286,7 @@ def cmd_list(conf, envs, args):
                 print(f"           {c['description']}")
             if c.get("access"):
                 print(f"           访问：{c['access']}")
-    print(f"配置 {args.config_path}  filter={conf.get('filter') or '(全部 Deployment)'}  "
-          f"repo_root={conf.get('repo_root') or '(未设置)'}")
+    print(f"配置 {args.config_path}  filter={conf.get('filter') or '(全部 Deployment)'}")
     return 0
 
 
@@ -407,7 +307,14 @@ def cmd_check(conf, envs, args):
 
 def cmd_versions(conf, envs, args):
     env = pick(envs, args.env)
-    _, [(deploys, pods)] = fetch_all([env])
+    steps = Steps(1)
+    steps.start(f"拉取 {env.name} 的 Deployment 和 Pod")
+    try:
+        deploys, pods = fetch(env)
+    except AccessError as e:
+        steps.fail(env, e)
+        return 2
+    steps.ok()
     rows = []
     for n in sorted(x for x in deploys if args.pattern.search(x)):
         d = deploys[n]
@@ -422,27 +329,8 @@ def cmd_versions(conf, envs, args):
     return 0
 
 
-def cmd_diff(conf, envs, args):
-    ea, eb = pick(envs, args.a), pick(envs, args.b)
-    steps, (a, b) = fetch_all([ea, eb], extra_steps=1)
-    steps.start("对比镜像")
-    repo_root = os.path.expanduser(conf.get("repo_root", ""))
-    rows, details, n_diff = compare(ea.name, a, eb.name, b, args.pattern, repo_root)
-    steps.ok()
-    if not rows:
-        print(f"❓ 两边都没有名字匹配 {args.pattern.pattern} 的 Deployment")
-        return 0
-    print_table(("", "Deployment", ea.name, eb.name, "说明"), rows)
-    for lines in details:
-        print()
-        print("\n".join(lines))
-    print()
-    print(f"📊 共 {len(rows)} 个 Deployment，{len(rows) - n_diff} 个一致，{n_diff} 个不一致")
-    return 0
-
-
 def main():
-    ap = argparse.ArgumentParser(description="按环境名查看和对比 Kubernetes 环境里的部署版本（只读）")
+    ap = argparse.ArgumentParser(description="按环境名查看 Kubernetes 环境里的部署版本（只读）")
     ap.add_argument("--config", metavar="FILE", help=f"环境清单，默认 {DEFAULT_CONFIG}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="列出环境").set_defaults(func=cmd_list)
@@ -451,13 +339,8 @@ def main():
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("versions", help="一个环境的部署版本")
     p.add_argument("env", metavar="环境")
+    p.add_argument("--filter", metavar="正则", help="Deployment 名正则，默认用配置里的 filter")
     p.set_defaults(func=cmd_versions)
-    p = sub.add_parser("diff", help="对比两个环境的镜像")
-    p.add_argument("a", metavar="环境A")
-    p.add_argument("b", metavar="环境B")
-    p.set_defaults(func=cmd_diff)
-    for name in ("versions", "diff"):
-        sub.choices[name].add_argument("--filter", metavar="正则", help="Deployment 名正则，默认用配置里的 filter")
     args = ap.parse_args()
 
     args.config_path, conf, envs = load_config(args.config)

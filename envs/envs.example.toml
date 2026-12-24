@@ -2,12 +2,8 @@
 #   mkdir -p ~/.config/envs && cp envs.example.toml ~/.config/envs/envs.toml
 # 真实清单里有内网主机名、namespace 等，放在仓库外，不要提交到任何仓库。
 
-# 可选：versions / diff 默认只看名字匹配这个正则的 Deployment；不写就是全部。
+# 可选：versions 默认只看名字匹配这个正则的 Deployment；不写就是全部。
 filter = "^myapp-"
-
-# 可选：本机代码仓库的根目录。diff 发现 tag 不同、且 tag 以 -<短提交号> 结尾时，
-# 到 <repo_root>/<Deployment 名> 这个仓库里判断谁落后、差哪些提交。
-repo_root = "~/code"
 
 # 每个环境一个 [[envs]]。id 和 namespace 必填；ssh、kubeconfig、context 至少写一个。
 

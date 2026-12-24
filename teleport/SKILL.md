@@ -9,6 +9,16 @@ description: 用 autoflow 自动完成 Teleport（tsh login）的 MFA 登录，�
 
 ## 流程
 
+**登录后要执行命令**（`kubectl`、`tsh` 等）时一步完成：登录有效就直接执行，失效才先登录，不会重复登录。
+
+```bash
+autoflow exec teleport -- kubectl --kubeconfig <文件> get pods -n <ns>
+```
+
+`exec` 只负责登录，不会选集群，kubeconfig 仍按下面「kubectl 经 Teleport」一节指定；修改类命令照样先批准。
+
+**只要登录，或只看状态**时：
+
 1. **先检查**，不要直接登录：
    ```bash
    autoflow check teleport
@@ -21,7 +31,7 @@ description: 用 autoflow 自动完成 Teleport（tsh login）的 MFA 登录，�
    ```
 3. **汇报**：说明结果和有效期，引用 autoflow 输出里的 `✅ check passed` 或 `✅ ... is satisfied` 行，以及 `tsh status` 的 `Valid until`。
 
-没有后台自动续期：会话过期后按上面的流程 `check` → `run` 重新登录即可，不要为此另找后台方案。
+没有后台自动续期：会话过期后用 `exec`，或按上面的流程 `check` → `run` 重新登录即可，不要为此另找后台方案。
 
 ## 秘密
 

@@ -7,7 +7,7 @@ description: 用 autoflow（配置驱动的终端自动化 CLI）执行或新增
 
 autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.com/fqix/autoflow)，本机安装在 `~/go/bin/autoflow`。
 
-- 本文和 `references/` 按 v0.13.0 写。先 `autoflow version` 核对，本机更旧时有些功能没有，先建议升级。
+- 本文和 `references/` 按 v0.14.0 写。先 `autoflow version` 核对，本机更旧时有些功能没有，先建议升级。
 - 每个命令和子命令都有 `--help`，不确定接受哪些选项时先看它，不要凭记忆写。长选项两个横线，写在子命令之后（`autoflow otp list --json`）。
 - 升级（会替换本机二进制，先告诉用户目标版本）：`curl -fsSL https://raw.githubusercontent.com/fqix/autoflow/main/install.sh | sh -s -- --dir ~/go/bin`，可加 `--version vX.Y.Z`；脚本会校验 sha256。升级后跑一次 `autoflow lint`。
 - 配置在 `~/.config/autoflow/`：目录下所有 `*.yaml` 合并读取，是本机文件，不进 Git。只写秘密的**来源**，不写值。
@@ -39,7 +39,20 @@ autoflow 是一个单二进制 CLI，源码在 [fqix/autoflow](https://github.co
 
 ## 执行已有 flow
 
-1. `autoflow list` 查看有哪些 flow 和参数。
+登录后要执行命令时，直接用 `exec`（v0.14.0 起），一步完成「检查、按需登录、执行」：
+
+```bash
+autoflow exec <flow> [-p k=v] -- <命令> [参数...]
+```
+
+- 登录有效就直接执行命令，失效才先登录；同时跑几条只登录一次。`--` 不能省。
+- 登录过程写到 stderr，stdout 只有命令的输出，可以接管道；登录成功后退出码是命令自己的，登录失败时命令不会执行，退出码是 flow 的（见「退出码」）。
+- flow 必须有 `check`，不能有 `handoff` 或 `proxy` 步骤。
+- `exec` 只解决登录：后面的命令是修改类的，仍按用户的审批规则先批准，并把完整命令写给用户看。
+
+单独查看或执行 flow：
+
+1. `autoflow list` 查看有哪些 flow 和参数；`autoflow check --all [--json]` 一次列出所有登录是否有效、何时到期（只查看，不登录）。
 2. `autoflow check <flow> [-p k=v]`：已满足（例如已经登录）就不要再执行。重复执行会多消耗 OTP，审计日志里也会多一条记录。check 配了 `expires` / `expires_in` 时，输出里会带到期时间（`expires 12-11 22:30 (1h30m left)`），汇报时一并引用。
 3. `autoflow run <flow> [-p k=v]`。只想看计划时加 `--dry-run`：它会跑 guard 和 check（都是只读），但不取秘密、不执行 step；依赖图 flow 会先打印图，register 和输出用 `‹…›` 占位值显示。
 4. 汇报时引用输出里的进度行（`✅ 1/2 › …`）和 check 结果作为依据。
@@ -89,13 +102,15 @@ autoflow check <flow> --targets <分组> --json
 | 码 | 含义 | 处理 |
 |---|---|---|
 | 0 | 成功，或 check 已满足 | — |
-| 1 | step 失败、check 执行后仍不满足、命令非 0 退出 | 看 `❌` 行和上面的输出 |
+| 1 | step 失败、check 执行后仍不满足、命令非 0 退出；`check --all` 有登录失效；`doctor` 发现问题 | 看 `❌` 行和上面的输出 |
 | 2 | 配置或用法错误（lint 不过、参数不在 allow 里、flow 不存在、未知命令或选项、OTP 主密钥拿不到或不匹配、模板引用的密码条目不存在） | 修配置或参数；**不要**通过放宽 allow 或删除 guard 绕过；主密钥、密码条目、KeePass 相关的见 references |
-| 3 | 同一提示超过 `max` 次 | 多半是密码或 OTP 错了，被要求重输。**不要重试**，先查秘密来源和时间同步，再告诉用户 |
+| 3 | 同一提示超过 `max` 次 | 多半是密码或 OTP 错了，被要求重输。**不要重试**，先跑 `autoflow doctor <flow>`（只检查，不登录），再告诉用户 |
 | 4 | 命中 `fail` 规则 | 同上，不要重试 |
 | 124 | 超时 | 网络或提示正则没匹配上（可以用 `--dry-run` 看实际要匹配的正则，对照 echo 出来的真实提示） |
 
 ## 排障
+
+登录不上、原因不明时先跑 `autoflow doctor [flow]`（v0.14.0 起）：检查配置、要用的程序、秘密能否读取（只显示长度）、本机时间、浏览器和登录是否有效，不会登录，也不发送秘密。用字符串写的命令不检查程序。全部正常还是被拒绝，多半是保存的密码或 OTP 种子过期了。
 
 | 现象 | 处理 |
 |---|---|

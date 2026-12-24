@@ -3,7 +3,7 @@
 - 官方镜像是 `ghcr.io/fqix/autoflow`，有 amd64 和 arm64。标签：每次发版的 `:vX.Y.Z` 和 `:latest`，以及跟随 main 分支的 `:main`。要可复现就写具体版本，不要用 `:latest` 或 `:main`。
 - 镜像内容：`debian:trixie-slim` 上的 autoflow 二进制，带 shell、`ssh`、CA 证书和密钥库；入口是一个先处理密钥库、再启动 autoflow 的脚本，用法和直接运行 autoflow 一样，以非 root 用户（uid 10001）运行，配置从 `/config` 读取（`AUTOFLOW_CONFIG=/config`）。
   ```bash
-  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.13.0 run <flow>
+  docker run --rm -v "$PWD/flows":/config:ro -e VPN_SEED ghcr.io/fqix/autoflow:v0.14.0 run <flow>
   ```
 - 容器里和本机不一样的地方，写 flow 时要按这个来：
   - 系统密钥库是 gnome-keyring，默认不启动：
@@ -13,7 +13,7 @@
     - 密码不对时入口脚本以退出码 2 退出，报 `the keyring did not unlock`。
     - 不给密码就没有密钥库：秘密用 `env` 或 `command` 来源，TOTP 验证码用 `totp` 来源、种子来自前两者之一。
     - 另一条路是存储文件：`-e AUTOFLOW_STORE_FILE=/store/autoflow.json -v autoflow-store:/store`，再用不带值的 `-e AUTOFLOW_OTP_KEY` 传主密钥。OTP 账号和密码存在这个文件里，不需要密钥库；见 [secrets.md](secrets.md) 的「存储文件」。
-  - 没带 Chromium 和二维码识别工具（`zbarimg`）：browser step 和 `--qr` 用不了；容器里添加 OTP 账号用 `docker run -it ... otp add <名字>`，由用户在自己的终端里输入种子。
+  - 没带 Chromium，browser step 用不了；也没有剪贴板和屏幕，`--qr` 只能读挂载进去的图片文件（v0.14.0 起）。容器里添加 OTP 账号也可以用 `docker run -it ... otp add <名字>`，由用户在自己的终端里输入种子。
   - 含 `handoff` 的 flow 要 `docker run -it`，由用户在自己的终端里运行。
   - 挂载进去的配置和其他文件要让 uid 10001 读得到，否则报 `permission denied`。
   - 长时间运行的容器加 `--init`：autoflow 作为 1 号进程不回收孤儿进程。

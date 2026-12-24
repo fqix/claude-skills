@@ -38,9 +38,8 @@ KDBX 文件由 autoflow 在进程内读写，KeePassXC 和手机上的 KeePass �
 - 用户在对话里贴了 `otpauth://` 链接、密钥或密码：提醒这算一次暴露，介意的话可以在服务端重新设置。
 
 **登录被拒绝时怎么查**（autoflow 退出码 3 或 4，密码或 OTP 不对）：❗ 不要重试，否则可能锁号。
-1. `autoflow secrets check <secret>` 确认读得到。
-2. 比对本机时间：macOS 用 `sntp -t 3 time.apple.com` 看偏差，Linux 用 `timedatectl` 看 `System clock synchronized`。
-3. 按上面第 1 步用临时账号核对种子，不一致就重写条目。
+1. `autoflow doctor <flow>`（`teleport` 或 `jms`）：一次查完秘密能否读取、本机时间是否准确，不会登录。有 `❌` 就先处理它。
+2. 都正常时，按上面第 1 步用临时账号核对种子，不一致就重写条目。
 
 ## 报错对照
 

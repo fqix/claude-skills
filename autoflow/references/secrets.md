@@ -18,7 +18,7 @@
   - `otp add <名字> --qr` 也接受只含一个账号的导出码。
 - 密钥不要出现在对话或命令行参数里。`otp add` 只从这几个地方读取：隐藏输入的终端、管道、`--qr` 图片。
 - 终端里的隐藏输入（`otp add`、`pass add`、`keepass set` 和口令、主密钥）每个字符显示一个 `*`，退格删一个、⌃U 清空、⌃C 中断。
-  - macOS 用自带的 CoreImage 识别，不用装工具；Linux 需要 `zbarimg`，剪贴板还要 `wl-paste` 或 `xclip`，截屏还要 `grim`+`slurp` / `gnome-screenshot` 等。缺什么报错里会写明。
+  - macOS 用自带的 CoreImage 识别，不用装工具；Linux 自带识别（v0.14.0 起），只支持 PNG、JPEG 和 GIF，其他格式先转换；剪贴板要 `wl-paste` 或 `xclip`，截屏还要 `grim`+`slurp` / `gnome-screenshot` 等。缺什么报错里会写明。
   - `clipboard` 和 `screen` 需要用户在自己的桌面上操作。Claude 只能导入用户明确给出路径的图片文件。
   - 用户把 otpauth 链接贴到对话里时：提醒这算一次暴露，建议用户自己在终端运行 `autoflow otp add <名字>` 再粘贴。
 - `otp add` 之后会显示当前验证码，让用户和手机上的核对一致。

@@ -9,6 +9,16 @@ description: 用 autoflow 自动完成 JumpServer（SSH 2222 / koko）的 MFA �
 
 ## 流程
 
+**要在目标机上执行命令**时一步完成：主连接还在就直接执行，断了才先登录，不会重复登录。
+
+```bash
+autoflow exec jms -p host=<别名> -- ssh <别名> <命令>
+```
+
+`exec` 只负责登录，远程的修改类命令照样先批准。
+
+**只要登录，或只看状态**时：
+
 1. **先检查**，不要直接登录：
    ```bash
    autoflow check jms -p host=<别名>     # 不带 -p 时用默认别名
@@ -23,7 +33,7 @@ description: 用 autoflow 自动完成 JumpServer（SSH 2222 / koko）的 MFA �
    - 用户想要一个自动过完 OTP 的交互式 shell：如果配置里有带 `handoff: true` 的 flow（如 `jms-shell`），让用户在自己的终端里运行 `autoflow run jms-shell`。Claude 的 Bash 工具没有终端，handoff 跑不起来。
 3. **汇报**：说明结果，引用 autoflow 输出里的 `✅ check passed` 或 `✅ ... is satisfied` 行，以及 `ssh -O check <别名>` 的 `Master running`。
 
-没有后台自动续期：主连接断开后按上面的流程 `check` → `run` 重新登录即可，不要为此另找后台方案。
+没有后台自动续期：主连接断开后用 `exec`，或按上面的流程 `check` → `run` 重新登录即可，不要为此另找后台方案。
 
 ## 秘密
 

@@ -11,7 +11,7 @@
 # 退出码：0 成功或目标已是同一个镜像；2 用法错误或取不到凭据；其他见 autoflow（4 = 登录被拒绝）。
 set -uo pipefail
 
-AUTOFLOW_VERSION=v0.13.0
+AUTOFLOW_VERSION=v0.14.0
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 CS=$HERE/../../cloud-shell/scripts/cs.sh
 
